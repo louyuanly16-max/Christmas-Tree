@@ -87,6 +87,7 @@ $('about').onclick = () => {
       '<p>① 相机模式下，先稳住手机，手放远，掌心居中上下挥动，也可滑动屏幕擦雪。顶部百分比是指尖识别下载进度，显示「等待手掌」后可用捏合手势。</p>' +
       '<p>② 用后置镜头对准地面，点一下放树，滑动调远近。需要绕桌展示时点「桌面定位」，用另一块屏幕或打印的定位图对准后置镜头。按「开启转向」允许方向访问。普通相机根据画面与方向估算位置，漂移时点「居中」。点「掌上托树」可用手托起。</p>' +
       '<p>③ 捏合或点「召唤小鹿」。握拳收拢，张掌展开，快速横挥洗牌。食指选卡，捏合或停留约一秒抽出。也可以点同一张卡两次。</p>' +
+      '<p>④ 贺卡展开后，使用桌面定位或空间放置，可以绕着原来的树脚位置看纸景。普通模式左右拖动看背面，上下拖动改变俯角。握拳合起，张掌重新打开。</p>' +
       '<p>相机画面只在本机处理，保存的贺卡不含相机画面。</p>',
     options,
   )
@@ -128,8 +129,8 @@ function setStage(next) {
   }
   if (next === 'fan' || next === 'open') {
     if (stream) {
-      $('recenter').hidden = false
-      spatial.ready()
+      $('recenter').hidden = table.active
+      if (!table.active) spatial.ready()
     }
   } else floating.clear()
   world.dataset.stage = next
@@ -162,6 +163,7 @@ function stopStream() {
   $('switch').disabled = false
   $('gesture').disabled = false
   stopHands()
+  if (stage === 'open') cardInstructions()
 }
 function home() {
   stopStream()
@@ -251,9 +253,10 @@ async function useCamera(user = !matchMedia('(pointer: coarse)').matches) {
     world.classList.add('live')
     if (holding || stage === 'fan' || stage === 'open') {
       spatial.ready()
-      $('recenter').hidden = false
+      $('recenter').hidden = table.active
     }
     $('switch').hidden = false
+    if (stage === 'open') cardInstructions()
     videoTime = -1
     if (!switching) {
       if (!resume) {
@@ -425,10 +428,34 @@ function openBook() {
   musicBox.chime(19)
   musicBox.gentle(true)
   setStage('open')
-  $('message').innerHTML = '<div class="kicker"><i></i>A WISH FOR YOU<i></i></div><strong>圣诞快乐</strong>'
+  $('message').innerHTML =
+    '<div class="kicker"><i></i>A WISH FOR YOU<i></i></div><strong>圣诞快乐</strong><small></small>'
   openTime = 0
-  turnTarget = 0
+  floating.clear()
+  spatial.centerCard()
   reveal()
+  cardInstructions()
+}
+function cardInstructions() {
+  if (stage !== 'open' || xrActive) return
+  $('marker').hidden = !stream || front || !book.hidden
+  $('marker').textContent = table.active ? '退出定位' : '桌面定位'
+  $('recenter').hidden = table.active || !stream
+  if (table.active) $('motion').hidden = true
+  $('message').querySelector('small').textContent = !book.hidden
+    ? '当前设备使用平面贺卡'
+    : table.active
+      ? table.hint
+      : '左右拖动环看 · 上下调整俯角'
+}
+$('fold').onclick = () => foldBook(!bookFolded)
+$('readWish').onclick = () => {
+  const lines = wishes[active.id]
+  panel(
+    themes[active.theme][3],
+    '<div class="letter">' + lines.slice(0, 3).join('<br>') + '<p>' + lines[3] + '</p></div>',
+    [['回到贺卡']],
+  )
 }
 $('again').onclick = fan
 $('replay').onclick = beginWipe
@@ -479,7 +506,7 @@ world.addEventListener('pointermove', (e) => {
   if (groundTap && Math.hypot(p.x - groundTap.x, p.y - groundTap.y) > 8) groundTap = null
   if (stage === 'wipe') wipeAt(p, lastTouch)
   else if (stage === 'show') spin += (p.x - lastTouch.x) * 0.008
-  if (stage === 'open') turnTarget = (p.x / W - 0.5) * 0.7
+  if (stage === 'open') spatial.orbit(p.x - lastTouch.x, p.y - lastTouch.y)
   lastTouch = p
   lastAction = clock
 })
@@ -572,7 +599,7 @@ function render(now) {
     const away = ease((elapsed - 11.35) / 1.06),
       opening = ease((elapsed - 11.2) / 0.48)
     const sky = stage === 'fan' || stage === 'open' ? ease((elapsed - 11.56) / 0.95) : 0
-    if (sky < 1 || stream) {
+    if (stage !== 'open' && (sky < 1 || stream)) {
       if (sky < 1) parade(elapsed, dt, away, false, opening)
       drawTrackedTree(dt, away)
       if (sky < 1) parade(elapsed, dt, away, true, opening)
@@ -597,7 +624,7 @@ function render(now) {
         musicBox.chime(24, 0.3)
       }
       animateFold(dt)
-      drawBook()
+      if (!spatial.drawCard(clock, foldProgress(), active)) drawBook()
       if (openTime >= 2.15) $('finish').hidden = false
     }
   }

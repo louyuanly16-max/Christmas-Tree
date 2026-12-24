@@ -15,6 +15,7 @@ const table = (() => {
     if (hint === text) return
     hint = text
     if (holding && enabled) palmGuide()
+    if (stage === 'open') cardInstructions()
   }
   function stop() {
     enabled = false
@@ -28,10 +29,10 @@ const table = (() => {
     $('marker').setAttribute('aria-pressed', 'false')
   }
   async function start() {
-    if (!holding || front || !stream) return
+    if ((!holding && stage !== 'open') || front || !stream) return
     try {
       const lib = await import('./assets/aruco.mjs')
-      if (!holding || front || !stream) return
+      if ((!holding && stage !== 'open') || front || !stream) return
       POS = lib.POS
       detector = new lib.AR.Detector()
       spatial.reset()
@@ -48,6 +49,13 @@ const table = (() => {
   }
   $('marker').onclick = () => {
     if (enabled) {
+      if (stage === 'open') {
+        stop()
+        spatial.centerCard()
+        spatial.ready()
+        cardInstructions()
+        return
+      }
       placeTree()
       spatial.ready()
       return
@@ -149,8 +157,21 @@ const table = (() => {
       }
       if (frame) {
         const old = model
-        const ease = old && now - seen < 380 ? 0.58 : 1
-        model = frame.map((v, i) => (old ? old[i] + (v - old[i]) * ease : v))
+        // Smoothing matrix components can squash a rotating card. Use lighter
+        // smoothing during large turns, then restore a rigid orthogonal frame.
+        const change = old ? Math.hypot(frame[0] - old[0], frame[1] - old[1], frame[2] - old[2]) : 1
+        const amount = old && now - seen < 380 ? Math.min(1, 0.54 + change) : 1
+        model = frame.map((v, i) => (old ? old[i] + (v - old[i]) * amount : v))
+        const unit = (axis) => {
+          const length = Math.hypot(...axis)
+          return axis.map((v) => v / length)
+        }
+        const cross = ([a, b, c], [x, y, z]) => [b * z - c * y, c * x - a * z, a * y - b * x]
+        const x = unit(model.slice(0, 3))
+        const z = unit(cross(x, model.slice(4, 7)))
+        model.splice(0, 3, ...x)
+        model.splice(4, 3, ...cross(z, x))
+        model.splice(8, 3, ...z)
         seen = now
         status('已定位 · 保持黑框入镜，慢慢绕桌走动')
       }

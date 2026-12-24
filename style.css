@@ -1485,3 +1485,52 @@ dialog .kicker {
     padding: 9px 6px;
   }
 }
+#detail .letter {
+  text-align: center;
+  font: 20px/1.85 var(--serif);
+  color: #fff2d3;
+}
+#detail .letter p {
+  text-align: center;
+  font:
+    italic 16px/1.5 Georgia,
+    serif;
+  color: #ffdef2;
+}
+#finish div {
+  border-radius: 28px;
+  background: #181632a8;
+  padding: 0 14px;
+  gap: clamp(7px, 3vw, 18px);
+}
+#finish div button {
+  letter-spacing: 0.04em;
+  font-size: clamp(12px, 3.55vw, 16px);
+}
+.live[data-stage='open'] #spatialTools {
+  flex-direction: row;
+}
+.live[data-stage='open'] #message small {
+  padding: 3px 10px;
+  background: #17153499;
+  border-radius: 20px;
+  width: fit-content;
+  margin: 6px auto;
+}
+@media (max-height: 490px) {
+  .live[data-stage='open'] #message {
+    display: block;
+    top: calc(var(--top) + 46px);
+    max-width: 44%;
+    animation: none;
+  }
+  .live[data-stage='open'] #message strong {
+    display: none;
+  }
+  #finish div {
+    gap: 9px;
+  }
+  #finish div button {
+    font-size: 12px;
+  }
+}

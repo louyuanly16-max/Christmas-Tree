@@ -173,6 +173,16 @@ function reveal() {
   bookFolded = false
   foldTime = 2.2
   previous = active.id
+  book.hidden = true
+  book.replaceChildren()
+  sheetContext = popContext = null
+  $('fold').textContent = '合起'
+}
+function foldProgress() {
+  return openTime > 2.1 ? foldTime : openTime
+}
+function createFlatBook() {
+  if (table.active) table.stop()
   const sheet = document.createElement('canvas')
   sheet.width = 1100
   sheet.height = 1155
@@ -183,9 +193,10 @@ function reveal() {
   popContext = null
   bookYaw = turnTarget = 0
   book.hidden = false
-  drawBook()
+  cardInstructions()
 }
 function drawBook() {
+  if (!sheetContext) createFlatBook()
   bookYaw += (turnTarget + (stream || xrActive ? floating.turn : 0) - bookYaw) * 0.14
   const layered = stream || xrActive
   if (layered && !popContext) {
@@ -203,13 +214,7 @@ function drawBook() {
     popContext.clearRect(0, 0, 1000, 1050)
   }
   sheetContext.clearRect(0, 0, 1000, 1050)
-  recordBook.draw(
-    sheetContext,
-    openTime > 2.1 && foldTime < 2.2 ? foldTime : openTime,
-    active,
-    bookYaw,
-    layered ? popContext : null,
-  )
+  recordBook.draw(sheetContext, foldProgress(), active, bookYaw, layered ? popContext : null)
 }
 async function postcard(item) {
   const cv = document.createElement('canvas')
@@ -270,6 +275,7 @@ function foldFan(closed) {
 function foldBook(closed) {
   if (bookFolded === closed) return
   bookFolded = closed
+  $('fold').textContent = closed ? '展开' : '合起'
   if (stage === 'open')
     $('message').querySelector('strong').textContent = closed ? '张掌或轻点打开' : '圣诞快乐'
 }

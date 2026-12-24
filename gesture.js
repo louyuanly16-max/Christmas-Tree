@@ -164,6 +164,7 @@ function bringSleigh() {
 }
 $('summon').onclick = bringSleigh
 $('recenter').onclick = () => {
+  if (stage === 'open') return spatial.centerCard()
   spin = 0
   placeTree()
   pose = { ...anchor }

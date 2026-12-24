@@ -246,10 +246,10 @@ const spatial = (() => {
       granted = true
       if (stream && !front) {
         listen()
-        notify('已允许转向，缓慢左右转动手机查看树的侧面')
+        notify('已允许转向，缓慢转动手机查看侧面')
       }
     } catch {
-      notify('未获得方向权限，仍可拖动转动圣诞树')
+      notify('未获得方向权限，仍可拖动查看侧面')
     }
   }
   function ready() {
@@ -293,10 +293,12 @@ const spatial = (() => {
     return mat
   }
   const stable = { x: 0.5, y: 0.681, yaw: 0, pitch: 0.2, roll: 0, size: 0 }
+  function perspective(focal) {
+    return [(2 * focal) / W, 0, 0, 0, 0, (2 * focal) / H, 0, 0, 0, 0, -1.001, -1, 0, 0, -0.06, 0]
+  }
   function frame() {
     const focal = focus(),
-      fy = (2 * focal) / H
-    const projection = [(fy * H) / W, 0, 0, 0, 0, fy, 0, 0, 0, 0, -1.001, -1, 0, 0, -0.06, 0]
+      projection = perspective(focal)
     const a = angles()
     const nominal = Math.min(H * 0.335, W * 0.707)
     const size = Math.min(pose.scale * nominal * zoom, W * 0.94, H * 0.465)
@@ -343,9 +345,50 @@ const spatial = (() => {
   function drawView(t, progress, away) {
     if (progress <= 0) return false
     const { tree, paper, span, focal } = frame()
-    const dealing = stage === 'fan' || stage === 'open'
-    if (dealing) floating.update(paper, span, t)
+    if (stage === 'fan') floating.update(paper, span, t)
     if (!tree) return true
+    return composite(
+      (gl, draw, dpr) => draw(tree, t, focal * dpr, ease(progress)),
+      ease(progress * 4) * (1 - away * 0.3),
+    )
+  }
+  // A tabletop pose already contains the full camera rotation and translation.
+  // Only the untracked preview adds orbit controls and relative phone orientation.
+  let azimuth,
+    elevation,
+    cardFailed = false
+  function centerCard() {
+    reset()
+    azimuth = -0.23
+    elevation = 0.48
+    bookYaw = turnTarget = 0
+  }
+  function orbit(dx, dy) {
+    if (table.active) return
+    azimuth += (dx * tau) / W
+    elevation = Math.min(1.48, Math.max(0.07, elevation + (dy * 3) / H))
+  }
+  function drawCard(t, opening, item) {
+    if (failed || cardFailed) return false
+    let model
+    const f = table.active ? focus() : Math.max(W, H) * 0.94
+    if (table.active) {
+      const measured = table.read(f, performance.now())
+      if (!measured) return true
+      table.skirt(ctx, measured, f)
+      model = mul(measured, scale(0.88))
+    } else {
+      const a = angles()
+      bookYaw += (turnTarget - bookYaw) * 0.14
+      const pitch = Math.min(1.52, Math.max(0.06, elevation - a.pitch))
+      const distance = (f * 1.92) / Math.min(W * 0.985, H * 0.82)
+      const rot = mul(turn(pitch, 1, 2), turn(azimuth + a.yaw + bookYaw, 2, 0))
+      model = mul(move(0, -0.26, -distance), rot)
+    }
+    const mvp = mul(perspective(f), model)
+    return composite((gl) => theatre.draw(gl, mvp, t, opening, item), 1, true)
+  }
+  function composite(paint, opacity, isCard = false) {
     if (failed) return false
     try {
       if (!renderer) renderer = createRenderer()
@@ -361,17 +404,34 @@ const spatial = (() => {
       gl.viewport(0, 0, width, height)
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-      draw(tree, t, focal * dpr, ease(progress))
+      paint(gl, draw, dpr)
       ctx.save()
-      ctx.globalAlpha *= ease(progress * 4) * (1 - away * 0.3)
+      ctx.globalAlpha *= opacity
       ctx.drawImage(canvas, 0, 0, W, H)
       ctx.restore()
       return true
     } catch (err) {
       console.warn('3D renderer unavailable', err)
-      failed = true
+      if (isCard) cardFailed = true
+      else failed = true
       return false
     }
   }
-  return { drawView, reset, start, stop, ready, createRenderer, mul, move, turn, scale, observe, floatTree }
+  return {
+    drawView,
+    drawCard,
+    centerCard,
+    orbit,
+    reset,
+    start,
+    stop,
+    ready,
+    createRenderer,
+    mul,
+    move,
+    turn,
+    scale,
+    observe,
+    floatTree,
+  }
 })()

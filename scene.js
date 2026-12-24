@@ -233,8 +233,9 @@ function cardSky(t, fade) {
   // A gently inclined orbit frames the cards, leaving the centre clear.
   ctx.save()
   ctx.globalCompositeOperation = 'lighter'
-  const width = stream ? floating.width * 0.52 : Math.min(W * 0.48, H * 0.43)
-  ctx.translate(stream ? floating.x : W * 0.5, stream ? floating.y : H * 0.528)
+  const fanView = stream && stage === 'fan'
+  const width = fanView ? floating.width * 0.52 : Math.min(W * 0.48, H * 0.43)
+  ctx.translate(fanView ? floating.x : W * 0.5, fanView ? floating.y : H * 0.528)
   ctx.rotate(-0.18)
   for (let i = 0; i < 1050 * quality; i++) {
     const [u, phase, size, seed] = dustField[i]

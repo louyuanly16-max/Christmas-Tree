@@ -142,8 +142,7 @@ const flow = (() => {
   function tick(now) {
     if (!stream || capture.stamp < 0 || stamp === capture.stamp || now - then < 65 || modal.open) return
     const simpleOn = quickHands && !handOn && touchId === null && clock - lastAction > 0.35
-    const follow =
-      !front && !palmMode && !table.active && (stage === 'show' || stage === 'fan' || stage === 'open')
+    const follow = !front && !palmMode && !table.active && (stage === 'show' || stage === 'fan')
     if (!simpleOn && !follow) return
     const ratio = 166 / Math.max(W, H)
     const width = Math.round(W * ratio),
