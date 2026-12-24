@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#181631" />
+    <link rel="icon" href="assets/star.svg" />
+    <title>圣诞树</title>
+    <meta name="description" content="轻拂落雪，点亮满树星光。等小鹿送来一张属于你的立体圣诞贺卡。" />
+    <meta property="og:title" content="圣诞树" />
+    <meta property="og:description" content="擦开积雪，在星河下抽一张会动的圣诞贺卡。" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://louyuanly16-max.github.io/Christmas-Tree/" />
+    <meta property="og:image" content="https://louyuanly16-max.github.io/Christmas-Tree/assets/share.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" class="symbols" aria-hidden="true">
+      <defs>
+        <symbol id="music" viewBox="0 0 24 24">
+          <path d="M9 17V6l11-3v12M9 10l11-3" />
+          <ellipse cx="6" cy="17.8" rx="3.1" ry="2.5" />
+          <ellipse cx="17" cy="15.6" rx="3.1" ry="2.5" />
+        </symbol>
+        <symbol id="help" viewBox="0 0 24 24">
+          <path d="M8 8a4 4 0 1 1 6.2 3.3c-1.4 1-2.2 1.3-2.2 3M12 18.5v.3" />
+        </symbol>
+        <symbol id="gift" viewBox="0 0 24 24">
+          <path
+            d="M2 9h20v4H2zM4 13v8h16v-8M12 9v12m0-12C10 2 5 1 5 5.4 5 8 9 9 12 9Zm0 0c2-7 7-8 7-3.6C19 8 15 9 12 9Z"
+          />
+        </symbol>
+        <symbol id="photo" viewBox="0 0 24 24">
+          <rect x="2.5" y="4" width="19" height="16" rx="3" />
+          <circle cx="8" cy="9" r="1.6" />
+          <path d="m3 17 5-4 3 3 5-6 5 6" />
+        </symbol>
+        <symbol id="flip" viewBox="0 0 24 24">
+          <path d="M3 9a9.6 9.6 0 0 1 17-2l1 2m-5 0h5V4M21 15a9.6 9.6 0 0 1-17 2l-1-2m5 0H3v5" />
+          <circle cx="12" cy="12" r="3" />
+        </symbol>
+        <symbol id="hand" viewBox="0 0 24 24">
+          <path
+            d="M6 13V6a1.6 1.6 0 0 1 3.2 0v5-7.5a1.6 1.6 0 0 1 3.2 0V11 5a1.6 1.6 0 0 1 3.2 0v7-4.5a1.6 1.6 0 0 1 3.2 0V15c0 9-9 9-12 5l-5-7c-1-2 1-3.6 2.6-2Z"
+          />
+        </symbol>
+        <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v4h16v-4" /></symbol>
+      </defs>
+    </svg>
+    <main id="world" data-stage="home">
+      <video id="camera" autoplay muted playsinline webkit-playsinline disablepictureinpicture disableremoteplayback x5-playsinline="true" x5-video-player-type="h5-page"></video>
+      <div id="shade"></div>
+      <canvas id="frost"></canvas>
+      <canvas id="scene"></canvas>
+      <header>
+        <button id="sound" class="round" aria-label="关闭音乐">
+          <svg><use href="#music" /></svg>
+        </button>
+        <div id="tools" hidden>
+          <button id="gesture" class="round" aria-label="开启隔空手势" aria-pressed="false">
+            <svg><use href="#hand" /></svg><span id="handStatus">开启手势</span>
+          </button>
+          <button id="switch" class="round" aria-label="切换镜头">
+            <svg><use href="#flip" /></svg>
+          </button>
+        </div>
+        <button id="about" class="round" aria-label="玩法说明">
+          <svg><use href="#help" /></svg>
+        </button>
+      </header>
+      <section id="home">
+        <div class="title">
+          <div class="dedication">For you,</div>
+          <h1>圣诞树</h1>
+          <p>轻拂落雪，点亮满树星光</p>
+        </div>
+        <img class="signature" src="assets/greeting.png" alt="Merry Christmas" />
+        <div class="launch">
+          <button class="primary" id="start">
+            <svg viewBox="0 0 24 24">
+              <path d="M2 8Q2 6 4 6H7L9 3H15L17 6H20Q22 6 22 8V18Q22 20 20 20H4Q2 20 2 18Z" />
+              <circle cx="12" cy="13" r="4" /></svg
+            >相机 · 隔空手势
+          </button>
+          <button id="place" type="button" class="link" hidden><img src="assets/star.svg" alt="" />放到现实中</button>
+          <button class="link" id="demo">
+            <svg><use href="#gift" /></svg>星空体验 · 免相机
+          </button>
+        </div>
+      </section>
+      <section id="wipe" hidden>
+        <div class="hint" id="guide">
+          <svg><use href="#hand" /></svg>
+          <h2>用手擦一擦</h2>
+          <span>在屏幕上来回滑动，拂去积雪</span>
+        </div>
+        <div class="progress">
+          <span id="percent">已擦开 0%</span>
+          <div><b id="bar"></b></div>
+        </div>
+      </section>
+      <div class="status" id="message" aria-live="polite"></div>
+      <div id="cards" hidden></div>
+      <div id="book" hidden></div>
+      <section id="finish" hidden>
+        <button class="primary" id="save">
+          <svg><use href="#down" /></svg>保存贺卡
+        </button>
+        <div>
+          <button id="again">再抽一次</button><span>✦</span><button id="replay">再玩一遍</button>
+        </div>
+      </section>
+      <button id="motion" hidden>开启转向</button>
+      <button id="recenter" hidden>重新居中</button>
+      <div id="palmHint" hidden></div>
+      <button id="summon" hidden>召唤小鹿　✦</button>
+      <button id="shuffle" hidden>⟳　重新洗牌</button>
+      <canvas id="foreground" hidden></canvas>
+      <div id="pointer" hidden></div>
+      <div id="toast" role="status" hidden></div>
+    </main>
+    <section id="xrControls" hidden>
+      <p id="xrHint">缓慢移动手机，寻找明亮的平面</p>
+      <button id="xrExit">退出</button>
+      <button id="xrPlace" disabled>寻找平面中</button>
+    </section>
+    <dialog id="modal" aria-labelledby="heading">
+      <button class="close" aria-label="关闭">×</button>
+      <div class="kicker"><i></i>CHRISTMAS<i></i></div>
+      <h2 id="heading"></h2>
+      <div id="detail"></div>
+      <div id="choices"></div>
+    </dialog>
+    <script src="sound.js"></script>
+    <script src="scene.js"></script>
+    <script src="book.js"></script>
+    <script src="cards.js"></script>
+    <script src="assets/qrcode.js"></script>
+    <script src="main.js"></script>
+    <script src="gesture.js"></script>
+    <script src="capture.js"></script>
+    <script src="fir.js"></script>
+    <script src="spatial.js"></script>
+    <script src="placement.js"></script>
+    <script>
+      resize()
+      requestAnimationFrame(render)
+    </script>
+  </body>
+</html>

@@ -1,0 +1,553 @@
+const $ = (id) => document.getElementById(id)
+const world = $('world'),
+  camera = $('camera'),
+  cards = $('cards'),
+  book = $('book'),
+  modal = $('modal')
+let stage = 'home',
+  stream = null,
+  front = true,
+  requestId = 0,
+  toastTimer
+let elapsed = 0,
+  fanTime = 0,
+  openTime = 0,
+  frameTime = 0,
+  audioTime = null,
+  clock = 0,
+  lowFrames = 0
+let lastTouch = null,
+  touchId = null,
+  trail = [],
+  lastRustle = 0,
+  firstDraw = true,
+  lastAction = 0
+let handModel,
+  handOn = false,
+  loadingHands = false,
+  handPoint = null,
+  handAt = 0,
+  hover = -1,
+  hoverAt = 0,
+  videoTime = -1
+function notify(text, ms = 2400) {
+  clearTimeout(toastTimer)
+  $('toast').textContent = text
+  $('toast').hidden = false
+  toastTimer = setTimeout(() => ($('toast').hidden = true), ms)
+}
+function panel(title, body, buttons) {
+  $('heading').textContent = title
+  $('detail').innerHTML = body
+  $('choices').replaceChildren()
+  buttons.forEach(([label, fn], i) => {
+    const b = document.createElement(typeof fn === 'string' ? 'a' : 'button')
+    b.className = i ? 'link' : 'primary'
+    b.textContent = label
+    if (typeof fn === 'string') {
+      b.download = '圣诞祝福·' + themes[active.theme][3] + '.png'
+      b.href = fn
+    } else
+      b.onclick = () => {
+        modal.close()
+        fn?.()
+      }
+    $('choices').append(b)
+  })
+  if (!modal.open) modal.showModal()
+}
+modal.querySelector('.close').onclick = () => modal.close()
+modal.onclose = () => {
+  if (stage === 'waiting' && !modal.open) home()
+}
+$('about').onclick = () => {
+  let options = [['知道了']]
+  if (location.protocol === 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+    options.push([
+      '扫码分享',
+      () => {
+        const code = qrcode(0, 'M')
+        code.addData(location.origin + location.pathname)
+        code.make()
+        const uri = code.createDataURL(9, 36)
+        panel(
+          '扫码打开圣诞树',
+          '<img alt="页面二维码" src="' + uri + '"><p style="text-align:center">长按二维码可保存图片</p>',
+          [['返回']],
+        )
+      },
+    ])
+  }
+  if (stage !== 'home') options.push(['返回首页', home])
+  panel(
+    '圣诞树',
+    ($('place').hidden
+      ? ''
+      : '<p>要绕树走动，请在首页选择「放到现实中」，对准地面，等圆环出现后轻点放置。退出空间放置，回到首页即可开启手势。</p>') +
+      '<p>① 点「相机 · 隔空手势」允许摄像头访问。免相机模式下，也能随时点顶部「开启手势」接入镜头，保留进度。</p><p>② 挥动手掌擦雪，再摊开手掌托住树。后置镜头下转动手机可看不同角度，轻点重新定位。捏合拇指和食指召唤小鹿，也可以点屏幕放置、点按钮继续。</p><p>③ 张开手掌左右挥动洗牌，食指指向一张卡。捏合或停留约一秒抽出，也可轻点两次。每张邮票里藏着不同的折纸场景，左右移动手指可转动纸景。</p><p>画面仅在本机处理，保存的贺卡不含相机画面。</p>',
+    options,
+  )
+}
+$('sound').onclick = () => {
+  musicBox.unlock()
+  const off = musicBox.toggle()
+  $('sound').classList.toggle('off', off)
+  $('sound').setAttribute('aria-label', off ? '开启音乐' : '关闭音乐')
+  if (!off) musicBox.chime(12)
+  notify(off ? '已静音' : '音乐已开启', 1200)
+}
+function setStage(next) {
+  stage = next
+  holding = false
+  $('motion').hidden = $('recenter').hidden = true
+  drawing = false
+  $('chosen')?.remove()
+  $('shuffle').hidden = stage !== 'fan'
+  $('summon').hidden = $('palmHint').hidden = true
+  if (stage === 'wipe' || stage === 'home') {
+    spatial.reset()
+    anchor = { x: 0.5, y: 0.681, scale: 1 }
+    pose = { ...anchor }
+  }
+  world.dataset.stage = next
+  $('message').innerHTML = ''
+  $('home').hidden = !['home', 'waiting'].includes(stage)
+  $('wipe').hidden = stage !== 'wipe'
+  $('finish').hidden = true
+  cards.hidden = stage !== 'fan'
+  book.hidden = stage !== 'open'
+  $('tools').hidden = stage === 'home' || stage === 'waiting'
+  $('switch').hidden = !stream
+  $('toast').hidden = true
+  touchId = null
+  lastTouch = null
+  resetHand()
+}
+function stopStream() {
+  requestId++
+  const old = stream
+  stream = null
+  old?.getTracks().forEach((t) => t.stop())
+  camera.srcObject = null
+  capture.clear()
+  spatial.stop()
+  $('motion').hidden = $('recenter').hidden = true
+  world.classList.remove('live')
+  $('switch').hidden = true
+  $('switch').disabled = false
+  $('gesture').disabled = false
+  handOn = false
+  setHandUI()
+}
+function home() {
+  stopStream()
+  musicBox.stop()
+  spin = 0
+  bursts = []
+  snow.clearRect(0, 0, W, H)
+  frost.style.opacity = 0
+  setStage('home')
+}
+function demo() {
+  musicBox.unlock()
+  stopStream()
+  beginWipe()
+}
+async function useCamera(user = !matchMedia('(pointer: coarse)').matches) {
+  musicBox.unlock()
+  const switching = !!stream
+  const resume = !switching && stage !== 'home' && stage !== 'waiting'
+  $('gesture').disabled = true
+  if (switching) {
+    const old = stream
+    stream = null
+    old.getTracks().forEach((t) => t.stop())
+    camera.srcObject = null
+    capture.clear()
+    spatial.stop()
+    resetHand()
+    world.classList.remove('live')
+    $('switch').disabled = true
+  } else if (resume) {
+    $('handStatus').textContent = '等待授权'
+    notify('请允许摄像头访问 · 画面只在本机处理', 4500)
+  } else {
+    setStage('waiting')
+    panel(
+      '开启摄像头',
+      '<p>请在浏览器提示中允许访问摄像头。画面只用于本机实时预览和可选的手势识别，不会上传。</p>',
+      [['暂用触屏 · 免相机', demo]],
+    )
+  }
+  const token = ++requestId
+  let restored = false
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw Error('unavailable')
+    const request = (facingMode) =>
+      navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode,
+          width: { ideal: 960 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 30 },
+        },
+        audio: false,
+      })
+    let feed
+    const side = user ? 'user' : 'environment'
+    try {
+      feed = await request(switching ? { exact: side } : { ideal: side })
+    } catch (err) {
+      if (!switching || token !== requestId || err.name === 'NotAllowedError') throw err
+      // Mobile browsers may require stopping the old stream before opening another.
+      user = front
+      restored = true
+      feed = await request({ ideal: front ? 'user' : 'environment' })
+    }
+    if (token !== requestId) {
+      feed.getTracks().forEach((t) => t.stop())
+      return
+    }
+    stream = feed
+    const track = feed.getVideoTracks()[0],
+      direction = track.getSettings?.().facingMode
+    front = direction ? direction === 'user' : user
+    await capture.play(feed)
+    if (token !== requestId) return
+    track.onended = () => {
+      if (stream === feed) {
+        stopStream()
+        notify('摄像头已断开，已切换至星空模式')
+      }
+    }
+    spatial.start()
+    world.classList.add('live')
+    if (holding) {
+      spatial.ready()
+      $('recenter').hidden = front
+    }
+    $('switch').hidden = false
+    videoTime = -1
+    if (!switching) {
+      if (!resume) {
+        beginWipe()
+        modal.close()
+      } else if (stage === 'show' && elapsed >= 2.55 && elapsed < 3.2) {
+        enterPalmView()
+      }
+      enableHand()
+    } else {
+      resetHand()
+      handStatus()
+      palmGuide()
+      notify(restored ? '没有可切换的镜头，已恢复原镜头' : front ? '已切换前置镜头' : '已切换后置镜头')
+    }
+  } catch (e) {
+    if (token !== requestId) return
+    stopStream()
+    if (switching) {
+      notify('无法切换镜头，已改用星空模式')
+      return
+    }
+    if (!resume) setStage('home')
+    panel(
+      '暂时无法使用摄像头',
+      '<p>' +
+        (!window.isSecureContext
+          ? '请使用 HTTPS 或 localhost 打开本页。'
+          : e.name === 'NotAllowedError'
+            ? '请允许摄像头访问。手机请用 Safari 或 Chrome 打开 HTTPS 页面，应用内预览可能不支持相机。'
+            : '请用 Safari 或 Chrome 打开 HTTPS 页面，确认相机可用且未被其他应用占用。') +
+        ' 免相机模式仅支持触屏和鼠标。</p>',
+      [resume ? ['继续触屏操作'] : ['进入星空模式', demo], ['重新申请', () => useCamera()]],
+    )
+  } finally {
+    if (token === requestId) {
+      $('switch').disabled = false
+      $('gesture').disabled = false
+    }
+  }
+}
+$('start').onclick = () => useCamera()
+$('demo').onclick = demo
+$('switch').onclick = () => useCamera(!front)
+// A normalized coverage map counts overlapping strokes only once.
+const cols = 72,
+  rows = 108,
+  coverage = new Uint8Array(cols * rows)
+let cleared = 0
+function progress() {
+  const percent = cleared / coverage.length
+  $('percent').textContent = '已擦开 ' + Math.floor(percent * 100) + '%  /  目标 70%'
+  $('bar').style.width = Math.min(100, (percent * 100) / 0.7) + '%'
+}
+function beginWipe() {
+  elapsed = 0
+  fanTime = 0
+  spin = 0
+  bursts = []
+  shake = -10
+  trail = []
+  firstDraw = true
+  musicBox.stop()
+  setStage('wipe')
+  paintSnow()
+  frost.style.opacity = 1
+  coverage.fill(0)
+  cleared = 0
+  progress()
+  $('guide').style.opacity = 1
+  $('guide').querySelector('span').textContent = handOn
+    ? '挥动手掌，或在屏幕上来回滑动'
+    : '在屏幕上来回滑动，拂去积雪'
+}
+function wipeAt(p, from) {
+  if (stage !== 'wipe') return
+  if (firstDraw) {
+    firstDraw = false
+    $('guide').style.opacity = 0
+  }
+  const r = Math.min(Math.min(W, H) * 0.26, Math.max(52, Math.sqrt(W * H) * 0.119))
+  const count = from ? Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / (r * 0.28)) : 1
+  for (let n = 1; n <= count; n++) {
+    const x = from ? from.x + ((p.x - from.x) * n) / count : p.x,
+      y = from ? from.y + ((p.y - from.y) * n) / count : p.y
+    const u = x / W,
+      v = y / H
+    erase(x, y, r)
+    trail.push([u, v, r / Math.sqrt(W * H)])
+    const dx = (r * 0.87) / W,
+      dy = (r * 0.87) / H
+    for (let j = Math.max(0, Math.floor((v - dy) * rows)); j < Math.min(rows, (v + dy) * rows); j++) {
+      for (let i = Math.max(0, Math.floor((u - dx) * cols)); i < Math.min(cols, (u + dx) * cols); i++) {
+        const id = j * cols + i
+        if (!coverage[id] && (((i + 0.5) / cols - u) / dx) ** 2 + (((j + 0.5) / rows - v) / dy) ** 2 <= 1) {
+          coverage[id] = 1
+          cleared++
+        }
+      }
+    }
+  }
+  burst(p.x, p.y + 24, 5, 105)
+  progress()
+  if (clock - lastRustle > 0.108) {
+    musicBox.hush(0.2, 0.058, 4200)
+    lastRustle = clock
+  }
+  if (cleared >= coverage.length * 0.7) {
+    setStage('show')
+    elapsed = 0
+    audioTime = musicBox.time
+    musicBox.start()
+  }
+}
+function fan() {
+  setStage('fan')
+  fanTime = 0
+  musicBox.gentle(false)
+  musicBox.hush(0.4, 0.24)
+  deal()
+  cardGuide()
+}
+function reshuffle() {
+  if (drawing || stage !== 'fan' || fanTime < 1.05) return
+  fan()
+  musicBox.bell()
+}
+$('shuffle').onclick = reshuffle
+function cardGuide() {
+  if (stage !== 'fan' || drawing) return
+  $('message').innerHTML =
+    '选一张圣诞贺卡<small>' +
+    (handOn
+      ? hover >= 0
+        ? '捏合拇指与食指，或保持指向约一秒'
+        : '挥手洗牌 · 食指选卡 · 捏合或停留抽出'
+      : picked < 0
+        ? '轻点两次抽卡 · 顶部可开启手势'
+        : '再点一次翻开，或换一张') +
+    '</small>'
+}
+function choose(i) {
+  if (drawing) return
+  if (stage !== 'fan' || fanTime < 0.98) return
+  if (picked !== i) {
+    highlight(i)
+    cardGuide()
+    musicBox.chime(15, 0, 0.07)
+    return
+  }
+  lift(i)
+}
+function openBook() {
+  musicBox.chime(19)
+  musicBox.gentle(true)
+  setStage('open')
+  $('message').innerHTML = '<div class="kicker"><i></i>A WISH FOR YOU<i></i></div><strong>圣诞快乐</strong>'
+  openTime = 0
+  turnTarget = 0
+  reveal()
+}
+$('again').onclick = fan
+$('replay').onclick = beginWipe
+$('save').onclick = async () => {
+  $('save').disabled = true
+  try {
+    const data = await postcard(active)
+    if (stage !== 'open') return
+    panel(
+      themes[active.theme][3],
+      '<img alt="圣诞贺卡" src="' +
+        data +
+        '"><p style="text-align:center">可长按图片保存，或下载高清原图</p>',
+      [['下载贺卡', data], ['返回贺卡']],
+    )
+  } catch {
+    notify('图片生成失败，请截图保存')
+  } finally {
+    $('save').disabled = false
+  }
+}
+world.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('.card')) {
+    lastAction = clock + 0.85
+    resetHand()
+  }
+  if (e.target.closest('button,a') || touchId !== null) return
+  touchId = e.pointerId
+  world.setPointerCapture(touchId)
+  lastTouch = { x: e.clientX, y: e.clientY }
+  lastAction = clock
+  if (stage === 'wipe') wipeAt(lastTouch, null)
+  if (holding) {
+    spatial.reset()
+    anchor = {
+      x: Math.min(0.82, Math.max(0.18, e.clientX / W)),
+      y: Math.min(0.9, Math.max(0.52, e.clientY / H)),
+      scale: 0.85,
+    }
+  }
+  if (stage === 'show' && elapsed >= 3.2) {
+    musicBox.bell()
+    shake = elapsed
+  }
+})
+world.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== touchId) return
+  const p = { x: e.clientX, y: e.clientY }
+  if (stage === 'wipe') wipeAt(p, lastTouch)
+  else if (stage === 'show') spin += (p.x - lastTouch.x) * 0.008
+  if (stage === 'open') turnTarget = (p.x / W - 0.5) * 0.7
+  lastTouch = p
+  lastAction = clock
+})
+function release(e) {
+  if (e.pointerId !== touchId) return
+  touchId = null
+  lastTouch = null
+  turnTarget = 0
+}
+world.addEventListener('pointerup', release)
+world.addEventListener('pointercancel', release)
+world.addEventListener('lostpointercapture', release)
+function resize() {
+  resizeScene()
+  if (stage === 'wipe') {
+    paintSnow()
+    for (const [x, y, r] of trail) erase(x * W, y * H, r * Math.sqrt(W * H))
+  }
+}
+window.addEventListener('resize', resize)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) musicBox.pause()
+  else if (stage !== 'home') {
+    musicBox.unlock()
+    frameTime = 0
+    audioTime = musicBox.time
+    resetHand()
+    if (stream && camera.paused)
+      camera.play().catch(() => {
+        stopStream()
+        notify('摄像头已暂停，点击顶部「开启手势」重新连接')
+      })
+  }
+})
+window.addEventListener('pagehide', home)
+function render(now) {
+  const delta = frameTime ? (now - frameTime) / 1000 : 0
+  const dt = Math.min(0.08, delta)
+  frameTime = now
+  clock += dt
+  if (delta > 0.038) lowFrames++
+  else lowFrames = Math.max(0, lowFrames - 1)
+  if (lowFrames > 22) {
+    quality = 0.58
+    lowFrames = 0
+  }
+  capture.sync()
+  ctx.clearRect(0, 0, W, H)
+  if (stage === 'home' || stage === 'waiting') {
+    openingSky(clock)
+    tree(clock, 1, 0, true)
+  } else if (stage === 'wipe' && stream && world.classList.contains('live')) {
+    // Reveal the same 3D tree beneath the erasable snow.
+    drawTrackedTree(dt, 0)
+  } else if (stage !== 'wipe') {
+    const time = musicBox.time,
+      old = elapsed
+    if (!holding) {
+      const step = time !== null && audioTime !== null ? time - audioTime : dt
+      elapsed += step > 0 && step < 0.4 ? step : dt
+    }
+    if (stage === 'show' && stream && old < 2.55 && elapsed >= 2.55) enterPalmView()
+    audioTime = time
+    musicBox.tick()
+    frost.style.opacity = 1 - ease(elapsed / 1.35)
+    if (elapsed >= 3.2 && elapsed < 9.6 && Math.floor((elapsed - 3.2) * 5) > Math.floor((old - 3.2) * 5))
+      musicBox.hush(0.12, 0.047, 390)
+    if (old < 9.63 && elapsed >= 9.63) {
+      shake = elapsed
+      musicBox.bell()
+    }
+    if (old < 11.2 && elapsed >= 11.2) {
+      musicBox.pop()
+      burst(W * 0.5 + Math.min(W / 365, H / 702) * 78, H * 0.68, 108, Math.min(H * 0.69, 570), true)
+    }
+    if (stage === 'show' && elapsed >= 11.56) fan()
+    const away = ease((elapsed - 11.35) / 1.06),
+      opening = ease((elapsed - 11.2) / 0.48)
+    const sky = stage === 'fan' || stage === 'open' ? ease((elapsed - 11.56) / 0.95) : 0
+    if (sky < 1) {
+      parade(elapsed, dt, away, false, opening)
+      drawTrackedTree(dt, away)
+      parade(elapsed, dt, away, true, opening)
+    }
+    if (sky > 0) cardSky(clock, sky)
+    if (stage === 'fan') {
+      if (drawing) {
+        drawTime += dt
+        flyCard()
+      }
+      const prev = fanTime
+      fanTime += dt
+      if (prev < 0.3 && fanTime >= 0.3) musicBox.hush(0.31, 0.19)
+    }
+    if (stage === 'open') {
+      const prev = openTime
+      openTime += dt
+      if (prev < 0.37 && openTime >= 0.37) musicBox.hush(0.41, 0.21, 1450)
+      if (prev < 1.4 && openTime >= 1.4) {
+        musicBox.chime(12)
+        musicBox.chime(19, 0.17)
+        musicBox.chime(24, 0.3)
+      }
+      drawBook()
+      if (openTime >= 2.15) $('finish').hidden = false
+    }
+  }
+  capture.veil()
+  weather(clock, dt)
+  capture.compose()
+  trackHand(now)
+  requestAnimationFrame(render)
+}
