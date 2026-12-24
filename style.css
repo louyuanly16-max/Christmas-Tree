@@ -672,10 +672,6 @@ dialog .kicker {
     transform: translateY(0) rotateX(0) scale(1);
   }
 }
-#foreground {
-  z-index: 6;
-  pointer-events: none;
-}
 #pointer {
   pointer-events: none;
 }
@@ -684,12 +680,6 @@ dialog .kicker {
   height: 22px;
   border-color: #abffea;
   box-shadow: 0 0 18px #89fff4;
-}
-[data-stage='open'] #foreground {
-  z-index: 2;
-}
-[data-stage='fan'] #foreground {
-  opacity: 0.76;
 }
 .live[data-stage='fan'] #camera,
 .live[data-stage='open'] #camera {
@@ -1242,10 +1232,6 @@ dialog .kicker {
 .live #message .kicker {
   display: none;
 }
-.live #foreground {
-  z-index: 6;
-  opacity: 1;
-}
 .live #pointer {
   z-index: 7;
 }
@@ -1356,4 +1342,146 @@ dialog .kicker {
   translate: 0 0 calc(1.2 * var(--depth));
   filter: drop-shadow(0 3px 3px #25143c30);
   animation: none;
+}
+
+#wipeTip {
+  position: absolute;
+  left: 50%;
+  bottom: max(19%, calc(var(--safe) + 96px));
+  transform: translateX(-50%);
+  padding: 9px 15px;
+  border-radius: 24px;
+  color: #31274e;
+  background: #ffffffdf;
+  text-align: center;
+  width: max-content;
+  max-width: 92%;
+  font-size: clamp(12px, 3.4vw, 15px);
+  line-height: 1.5;
+  box-shadow: 0 3px 22px #49385d1c;
+}
+.live #guide span {
+  display: none;
+}
+.live #guide svg {
+  animation: verticalSweep 2s ease-in-out infinite;
+}
+@keyframes verticalSweep {
+  0%,
+  100% {
+    transform: translateY(-18px);
+  }
+  50% {
+    transform: translateY(7px);
+  }
+}
+.live #pointer.palm {
+  width: 12px;
+  height: 12px;
+  border: 1px solid #fff9;
+  background: #fff8e4aa;
+  box-shadow: 0 0 8px #ffddaf;
+}
+.live[data-stage='wipe'] #toast {
+  bottom: 27%;
+}
+#cards .card {
+  transition:
+    left 0.43s cubic-bezier(0.22, 0.8, 0.26, 1),
+    top 0.42s,
+    transform 0.42s,
+    translate 0.42s,
+    filter 0.25s,
+    opacity 0.22s;
+}
+#cards.stacked .card {
+  left: calc(50% + var(--x) * 0.095);
+  top: calc(50% + var(--y) * 0.1);
+  transform: translate(-50%, -50%) rotate(calc(var(--a) * 0.16)) scale(1.09);
+  translate: 0 0 calc(var(--i) * 1px);
+}
+#cards.stacked .card span {
+  animation-play-state: paused;
+}
+#spatialTools {
+  max-width: 98vw;
+  gap: 5px;
+}
+#spatialTools button,
+#spatialTools #motion,
+#spatialTools #recenter {
+  font-size: clamp(11px, 3.2vw, 14px);
+  padding: 10px clamp(7px, 2.5vw, 14px);
+}
+#spatialTools #marker[aria-pressed='true'] {
+  background: #18473fe3;
+  color: #d6fff5;
+}
+#detail a {
+  color: #ffebca;
+  text-decoration: underline;
+}
+#detail .target {
+  width: min(30vh, 190px);
+  margin: 8px auto;
+  display: block;
+  border-radius: 0;
+}
+@media (max-height: 610px) {
+  #spatialTools {
+    bottom: calc(var(--safe) + 46px);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  #summon {
+    left: 10px;
+    bottom: var(--safe);
+    transform: none;
+  }
+  #wipeTip {
+    bottom: calc(var(--safe) + 86px);
+  }
+}
+#xrSound {
+  top: var(--top);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+#distance label,
+#xrSize label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#distance #liftTree,
+#xrSize #xrLift {
+  position: static;
+  background: #ffffff1f;
+  padding: 7px 12px;
+  font-size: 13px;
+  line-height: 1.15;
+  border: 1px solid #ffffff36;
+  border-radius: 20px;
+  color: white;
+}
+#distance,
+#xrSize {
+  padding: 5px 6px 5px 14px;
+}
+#distance #liftTree[aria-pressed='true'],
+#xrSize #xrLift[aria-pressed='true'] {
+  background: #fce4f6;
+  color: #342044;
+}
+@media (max-width: 340px) {
+  #distance input,
+  #xrSize input {
+    max-width: 36vw;
+  }
+  #spatialTools button,
+  #spatialTools #motion,
+  #spatialTools #recenter {
+    padding: 9px 6px;
+  }
 }

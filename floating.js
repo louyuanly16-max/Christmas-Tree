@@ -1,8 +1,8 @@
-// Convert a world-space card frame into CSS homogeneous coordinates. Buttons retain
-// native hit testing and keyboard access while sharing the tree's camera projection.
+// Preserve a little view-dependent parallax while keeping the paper readable.
 let xrActive = false
 const floating = (() => {
-  let x = 0,
+  let lastTime = 0,
+    x = 0,
     y = 0,
     width = 0,
     turn = 0
@@ -12,30 +12,47 @@ const floating = (() => {
       el.style.visibility = ''
       el.style.removeProperty('--depth')
     }
-    turn = 0
+    turn = lastTime = 0
   }
   function update(matrix, span, t) {
     const el = stage === 'fan' ? cards : book
     const w = el.offsetWidth
     if (!w) return
-    const unit = (span / w) * (stage === 'open' ? 0.94 : 1)
-    const tilt = spatial.turn(0.085 * sin(t * 0.85) + turn * 0.19, 2, 0)
-    const m = spatial.mul(matrix, spatial.mul(spatial.move(0, 0.022 * sin(t * 1.62), 0), tilt))
-    const depth = m[15]
-    const hidden = depth < 0.07
-    el.style.visibility = hidden ? 'hidden' : ''
-    if (hidden) return
-    const out = []
-    for (let i = 0; i < 4; i++) {
-      const k = i * 4
-      const scale = (i === 3 ? 1 : i === 1 ? -unit : unit) / depth
-      out.push(m[k] * W * 0.5 * scale, -m[k + 1] * H * 0.5 * scale, i === 2 ? 1 : 0, m[k + 3] * scale)
-    }
-    x = W / 2 + out[12]
-    y = H / 2 + out[13]
-    width = Math.hypot(out[0], out[1]) * w
-    turn = Math.max(-0.42, Math.min(0.42, -matrix[3] * 0.55 + (x / W - 0.5) * 0.3))
-    el.style.transform = 'matrix3d(' + out.join(',') + ')'
+    // Keep the cards within thumb reach. Position uses a soft limit independent of
+    // distance to the tree. Depth and angle still drive the two paper layers.
+    const d = Math.max(0.1, matrix[15])
+    const dx = matrix[12] / d,
+      dy = -matrix[13] / d
+    const sx = Math.tanh(dx * 1.3),
+      sy = Math.tanh(dy * 1.2)
+    const inBook = stage === 'open'
+    const maxWidth = Math.min(W * (inBook ? 0.83 : 0.875), H * (inBook ? 0.47 : 0.68))
+    const projected = (Math.abs(matrix[0]) * span * W) / (2 * d)
+    const desired = maxWidth * (0.965 + 0.035 * Math.tanh(projected / maxWidth - 1))
+    const targetX = W * (0.5 + 0.046 * sx)
+    const targetY = H * ((inBook ? 0.49 : 0.51) + sy * (inBook ? 0.028 : 0.045)) + 2.3 * sin(t * 1.55)
+    const targetTurn = 0.21 * sx + 0.14 * Math.tanh(-matrix[3]) + 0.042 * sin(t * 0.85)
+    const step = lastTime ? 1 - Math.exp(-Math.min(0.12, Math.max(0, t - lastTime)) * 10) : 1
+    lastTime = t
+    x += (targetX - x) * step
+    y += (targetY - y) * step
+    width += (desired - width) * step
+    turn += (targetTurn - turn) * step
+    const tilt = -sy * 0.14 + 0.025 * cos(t)
+    el.style.transform =
+      'translate3d(' +
+      (x - W * 0.5) +
+      'px,' +
+      (y - H * 0.5) +
+      'px,0) perspective(' +
+      Math.max(640, w * 2.4) +
+      'px) rotateY(' +
+      turn +
+      'rad) rotateX(' +
+      tilt +
+      'rad) scale(' +
+      width / w +
+      ')'
     el.style.setProperty('--depth', w * 0.055 + 'px')
   }
   return {

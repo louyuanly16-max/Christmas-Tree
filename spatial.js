@@ -23,6 +23,16 @@ const spatial = (() => {
   }
   const clampTo = (v, b) => Math.max(-b, Math.min(b, v))
   const signed = (a) => Math.atan2(sin(a), cos(a))
+  let airborne = false,
+    liftAmount = 0
+  function floatTree(value) {
+    airborne = value
+    for (const id of ['liftTree', 'xrLift']) {
+      $(id).setAttribute('aria-pressed', String(value))
+      $(id).textContent = value ? '落地' : '悬浮'
+    }
+  }
+  $('liftTree').onclick = $('xrLift').onclick = () => floatTree(!airborne)
   let geometry,
     renderer,
     failed = false
@@ -163,6 +173,11 @@ const spatial = (() => {
       gl.uniform1f(mode, 2)
       gl.drawArrays(gl.TRIANGLES, 0, base)
       gl.disable(gl.BLEND)
+      liftAmount += ((airborne && !palmMode ? 1 : 0) - liftAmount) * 0.135
+      if (liftAmount > 0.001) {
+        const altitude = liftAmount * (0.27 + 0.033 * sin(t * 1.8))
+        gl.uniformMatrix4fv(matrix, false, mul(mvp, move(0, altitude, 0)))
+      }
       gl.uniform1f(mode, 0)
       gl.drawArrays(gl.TRIANGLES, base, sparkle - base)
       gl.enable(gl.BLEND)
@@ -203,11 +218,14 @@ const spatial = (() => {
     offset.x = offset.y = parallax = 0
     zoom = 1
     lastReading = null
+    stable.yaw = stable.roll = 0
     flow.reset()
   }
   function stop() {
     window.removeEventListener('deviceorientation', orient)
     zero = reading = null
+    floatTree(false)
+    liftAmount = 0
     reset()
     listening = false
     $('motion').hidden = true
@@ -255,59 +273,79 @@ const spatial = (() => {
     return Math.max(vw, vh) * 0.82
   }
   function observe(m) {
-    if (front || palmMode || stage === 'wipe') return
+    if (front || palmMode || table.active || stage === 'wipe') return
     const a = angles(),
       prev = lastReading
     lastReading = a
     if (!m || !prev) return
-    const focal = focus()
-    const dx = focal * signed(a.yaw - prev.yaw),
-      dy = focal * (a.pitch - prev.pitch)
-    // Translation left over after device rotation supplies small lateral parallax.
-    // On devices with no gyro the image itself drives the full displacement.
-    const residual = (pixel, gyro) => {
-      if (!reading) return pixel
-      if (Math.abs(gyro) > Math.max(5, Math.abs(pixel) * 1.6)) return 0
-      return (pixel - gyro) * (Math.abs(gyro) < 1 ? 0.95 : 0.36)
-    }
-    const tx = residual(m.x, dx),
-      ty = residual(m.y, dy)
-    offset.x = clampTo(offset.x + tx, W * 1.45)
-    offset.y = clampTo(offset.y + ty, H * 1.35)
-    parallax = clampTo(parallax + tx / focal, 1)
-    zoom = Math.max(0.6, Math.min(1.7, zoom * (1 + m.zoom * 0.8)))
+    // Match real image displacement. The gyro changes the viewing angle only,
+    // so turning the camera can never integrate twice into the same screen offset.
+    const x = m.x + (pose.x - 0.5) * W * m.zoom
+    const y = m.y + (pose.y - 0.5) * H * m.zoom
+    offset.x = clampTo(offset.x + x, W * 0.78)
+    offset.y = clampTo(offset.y + y, H * 0.6)
+    parallax = clampTo(parallax + x / focus(), 1.3)
+    zoom = Math.max(0.72, Math.min(1.32, zoom * (1 + m.zoom * 0.6)))
   }
   function scale(k) {
     const mat = I()
     mat[0] = mat[5] = mat[10] = k
     return mat
   }
+  const stable = { x: 0.5, y: 0.681, yaw: 0, pitch: 0.2, roll: 0, size: 0 }
   function frame() {
-    const focal = focus()
-    const fy = (2 * focal) / H
-    const size = Math.min(H * 0.335, W * 0.707) * pose.scale * zoom
-    const depth = (focal * 1.52) / size
-    const a = angles()
+    const focal = focus(),
+      fy = (2 * focal) / H
     const projection = [(fy * H) / W, 0, 0, 0, 0, fy, 0, 0, 0, 0, -1.001, -1, 0, 0, -0.06, 0]
-    const base = move(
-      (((pose.x - 0.5) * W + offset.x) * depth) / focal,
-      (((0.5 - pose.y) * H - offset.y) * depth) / focal,
-      -depth,
+    const a = angles()
+    const nominal = Math.min(H * 0.335, W * 0.707)
+    const size = Math.min(pose.scale * nominal * zoom, W * 0.94, H * 0.465)
+    const depth = (focal * 1.52) / size
+    const radius = size * 0.4
+    const bound = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+    const x = bound(pose.x * W + offset.x, radius, W - radius)
+    const y = bound(
+      pose.y * H + offset.y,
+      H * 0.15 + size * (1 + 0.2 * liftAmount),
+      H * (palmMode ? 0.82 : 0.746),
     )
-    const rotation = mul(turn(a.roll, 0, 1), mul(turn(a.pitch, 1, 2), turn(-a.yaw, 2, 0)))
-    const camera = mul(projection, rotation)
-    const pitch = palmMode ? 0.24 : Math.max(0.06, Math.min(0.83, zero ? -zero.pitch : 0.21))
-    const floor = mul(mul(camera, base), turn(pitch, 1, 2))
-    const tree = mul(floor, turn(spin + parallax, 2, 0))
-    const paper = mul(mul(camera, base), mul(move(0, 0.56, depth * 0.22), turn(parallax * 0.75, 2, 0)))
-    const span = (Math.min(W, H * 0.81) * 0.87 * (depth * 0.78)) / (focal * zoom)
-    return { tree, paper, span, focal }
+    const yaw = palmMode ? palmYaw : a.yaw + parallax
+    const pitch = palmMode ? palmPitch : bound(reading ? -reading.pitch : 0.21, 0.075, 0.88)
+    const roll = palmMode ? palmRoll : clampTo(a.roll, 0.38)
+    const f = palmMode ? 0.8 : 0.42
+    stable.x += (x / W - stable.x) * f
+    stable.y += (y / H - stable.y) * f
+    stable.yaw += signed(yaw - stable.yaw) * f
+    stable.pitch += (pitch - stable.pitch) * f
+    stable.roll += signed(roll - stable.roll) * f
+    stable.size = size
+    const base = move(((stable.x - 0.5) * W * depth) / focal, ((0.5 - stable.y) * H * depth) / focal, -depth)
+    const tilt = mul(turn(stable.roll, 0, 1), turn(stable.pitch, 1, 2))
+    let tree = mul(projection, mul(base, mul(tilt, turn(spin + stable.yaw, 2, 0))))
+    let lens = focal
+    if (table.active) {
+      const measured = table.read(focal, performance.now())
+      if (measured) table.skirt(ctx, measured, focal)
+      tree = measured ? mul(projection, mul(measured, mul(scale(pose.scale), turn(spin, 2, 0)))) : null
+      lens *= pose.scale
+    }
+    // Keep the card frame independent from the selected tree foot and palm scale.
+    const paper = mul(
+      projection,
+      mul(
+        move(0.31 * sin(a.yaw) + (offset.x / W) * 0.34, -0.04 + clampTo(-a.pitch, 0.4), -2.5),
+        turn(clampTo(a.yaw, 0.55), 2, 0),
+      ),
+    )
+    const span = (Math.min(W, H * 0.81) * 0.85 * 2.5) / focal
+    return { tree, paper, span, focal: lens }
   }
   function drawView(t, progress, away) {
     if (progress <= 0) return false
     const { tree, paper, span, focal } = frame()
     const dealing = stage === 'fan' || stage === 'open'
     if (dealing) floating.update(paper, span, t)
+    if (!tree) return true
     if (failed) return false
     try {
       if (!renderer) renderer = createRenderer()
@@ -335,5 +373,5 @@ const spatial = (() => {
       return false
     }
   }
-  return { drawView, reset, start, stop, ready, createRenderer, mul, move, turn, scale, observe }
+  return { drawView, reset, start, stop, ready, createRenderer, mul, move, turn, scale, observe, floatTree }
 })()

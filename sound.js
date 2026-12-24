@@ -1,4 +1,4 @@
-// Music box arrangement of J. L. Pierpont's Jingle Bells, 150 bpm.
+// J. L. Pierpont, Jingle Bells (The One Horse Open Sleigh, 1857). Public-domain chorus.
 const musicBox = (() => {
   let ac,
     master,
@@ -132,21 +132,20 @@ const musicBox = (() => {
     playing = false
     if (band) {
       band.gain.setTargetAtTime(0, ac.currentTime, 0.05)
+      const previous = band
+      setTimeout(() => previous.disconnect(), 500)
       band = null
     }
   }
   function start() {
-    stop()
-    if (!ac) return
+    if (playing || !ac) return
     band = ac.createGain()
     band.connect(master)
     epoch = ac.currentTime
     next = 0
     playing = true
     soft = false
-    band.gain.setValueAtTime(0.03, epoch)
-    band.gain.linearRampToValueAtTime(0.88, epoch + 3.2)
-    ;[0, 4, 7, 12, 16, 19, 24].forEach((n, i) => chime(n, i * 0.09, 0.14))
+    band.gain.setValueAtTime(0.88, epoch)
     tick()
   }
   function tick() {
@@ -154,12 +153,12 @@ const musicBox = (() => {
     const now = ac.currentTime - epoch
     while (next * beat < now + 0.15) {
       const delay = next * beat - now,
-        k = (next - 8) % 64
+        k = next % melody.length
       if (delay >= -0.06) {
         const time = Math.max(delay, 0)
-        const n = k < 0 ? [0, 4, 7, 12, 11, 7, 2, 7][next] : melody[k]
-        const bass = k < 0 ? 0 : [0, 0, 5, 7, 0, 0, 5, k < 60 ? 7 : 0][Math.floor(k / 8)]
-        if (n !== null) chime(n + (soft ? 12 : 0), time, soft ? 0.092 : 0.18, band, soft ? 1.84 : 1.05)
+        const n = melody[k]
+        const bass = [0, 0, 5, 7, 0, 0, 5, k < 60 ? 7 : 0][Math.floor(k / 8)]
+        if (n !== null) chime(n, time, soft ? 0.13 : 0.225, band, 1.22)
         if (next % 2 === 0) chime(bass - 24, time, 0.104, band, 1.2)
         else chime(bass - 5, time, 0.047, band, 0.55)
         if (k >= 0 && next < 24) chime(31, time, 0.018, band, 0.16)
@@ -174,6 +173,12 @@ const musicBox = (() => {
     stop,
     chime,
     hush,
+    get playing() {
+      return playing
+    },
+    get muted() {
+      return muted
+    },
     get time() {
       return ac?.state === 'running' ? ac.currentTime : null
     },

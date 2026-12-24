@@ -92,6 +92,7 @@ function deal() {
   picked = -1
   drawing = false
   cards.className = ''
+  fanFolded = false
   const lines = shuffle(wishes.map((_, i) => i).filter((i) => i !== previous))
   let order = shuffle(themes.map((_, i) => i))
   if (order.every((v, i) => v === pack[i]?.theme)) order.push(order.shift())
@@ -146,7 +147,7 @@ function lift(i, from) {
 function flyCard() {
   const node = $('chosen')
   if (!node) return
-  if (handPoint && drawTime < 0.32) lastStamp = { ...handPoint }
+  if (handPoint && drawTime < 0.32 && !stream) lastStamp = { ...handPoint }
   const f = ease((drawTime - 0.14) / 0.64)
   const space = stream || xrActive
   const x = lastStamp.x * (1 - f) + (space ? floating.x : W * 0.5) * f,
@@ -169,6 +170,8 @@ function flyCard() {
   }
 }
 function reveal() {
+  bookFolded = false
+  foldTime = 2.2
   previous = active.id
   const sheet = document.createElement('canvas')
   sheet.width = 1100
@@ -200,7 +203,13 @@ function drawBook() {
     popContext.clearRect(0, 0, 1000, 1050)
   }
   sheetContext.clearRect(0, 0, 1000, 1050)
-  recordBook.draw(sheetContext, openTime, active, bookYaw, layered ? popContext : null)
+  recordBook.draw(
+    sheetContext,
+    openTime > 2.1 && foldTime < 2.2 ? foldTime : openTime,
+    active,
+    bookYaw,
+    layered ? popContext : null,
+  )
 }
 async function postcard(item) {
   const cv = document.createElement('canvas')
@@ -241,4 +250,30 @@ async function postcard(item) {
   c.fillText('D E C E M B E R', 286, 1437)
   c.fillText('T W E N T Y  F I V E', 808, 1437)
   return cv.toDataURL('image/png')
+}
+
+// Hold the last deliberate hand state through brief tracking gaps.
+let fanFolded = false,
+  bookFolded = false,
+  foldTime = 2.2
+function foldFan(closed) {
+  if (fanFolded === closed || drawing) return
+  fanFolded = closed
+  hover = -1
+  samples = []
+  armed = false
+  highlight(-1)
+  cards.classList.toggle('stacked', closed)
+  $('pointer').hidden = true
+  cardGuide()
+}
+function foldBook(closed) {
+  if (bookFolded === closed) return
+  bookFolded = closed
+  if (stage === 'open')
+    $('message').querySelector('strong').textContent = closed ? '张掌或轻点打开' : '圣诞快乐'
+}
+function animateFold(dt) {
+  if (openTime <= 2.1) return
+  foldTime = Math.max(0.15, Math.min(2.2, foldTime + dt * (bookFolded ? -3.6 : 2.9)))
 }

@@ -106,14 +106,22 @@ const flow = (() => {
       hoverSince = 0
       return
     }
-    pointer.hidden = false
+    pointer.hidden = stage !== 'fan'
     pointer.classList.add('palm')
     pointer.style.left = p.x + 'px'
     pointer.style.top = p.y + 'px'
     pointer.style.setProperty('--wait', '0%')
     if (stage === 'wipe') {
-      if (now - waveStart.time < 180 || Math.hypot(p.x - waveStart.x, p.y - waveStart.y) < W * 0.07) return
-      if (Math.hypot(p.x - prev.x, p.y - prev.y) > W * 0.012) wipeAt(p, prev)
+      if (!waveStart.brushing) {
+        const dy = Math.abs(p.y - waveStart.y)
+        if (now - waveStart.time > 950) {
+          waveStart = wave
+          return
+        }
+        if (now - waveStart.time < 135 || dy < H * 0.085 || dy < Math.abs(p.x - waveStart.x)) return
+        waveStart.brushing = true
+      }
+      snowBrush.move(p, now)
     } else if (stage === 'fan' && !drawing && fanTime > 1.2) {
       const i = cardUnder(p)
       if (i !== picked || !hoverSince) {
@@ -128,13 +136,14 @@ const flow = (() => {
     } else if (stage === 'open') turnTarget = (p.x / W - 0.5) * 0.6
     else if (holding) {
       if (now - waveStart.time > 850) waveStart = wave
-      if (Math.abs(waveStart.x - p.x) > W * 0.38) bringSleigh()
+      if (!table.active && Math.abs(waveStart.x - p.x) > W * 0.38) bringSleigh()
     }
   }
   function tick(now) {
     if (!stream || capture.stamp < 0 || stamp === capture.stamp || now - then < 65 || modal.open) return
     const simpleOn = quickHands && !handOn && touchId === null && clock - lastAction > 0.35
-    const follow = !front && (stage === 'show' || stage === 'fan' || stage === 'open')
+    const follow =
+      !front && !palmMode && !table.active && (stage === 'show' || stage === 'fan' || stage === 'open')
     if (!simpleOn && !follow) return
     const ratio = 166 / Math.max(W, H)
     const width = Math.round(W * ratio),

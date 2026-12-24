@@ -1,6 +1,70 @@
 // Track in the same cropped, mirrored image shown by object-fit:cover.
-const fg = $('foreground'),
-  mask = fg.getContext('2d')
+let palmRoll = 0,
+  palmYaw = 0,
+  palmPitch = 0.18,
+  palmSeen = 0
+let shape = '',
+  shapeAt = 0
+function wipeGuide(text) {
+  if (stage !== 'wipe') return
+  const message = $('wipeTip')
+  message.hidden = !(stream && (handOn || quickHands))
+  const hint = text || '手离镜头远一点，掌心居中，上下挥动'
+  if (message.textContent !== hint) message.textContent = hint
+}
+function cursorAt(p, brush = false) {
+  const el = $('pointer')
+  el.hidden = false
+  el.classList.toggle('palm', brush)
+  el.style.left = p.x + 'px'
+  el.style.top = p.y + 'px'
+  return el
+}
+// Map a comfortable vertical sweep to the height of the frosted window.
+// Each full reversal peels away another strip, even when the hand stays centered.
+const snowBrush = (() => {
+  let prev,
+    at,
+    extreme,
+    direction = 0,
+    passes = 0
+  function reset() {
+    prev = null
+    direction = 0
+    passes = 0
+  }
+  function move(p, now, span = 0) {
+    const side = Math.min(W, H)
+    if (span > side * 0.37) wipeGuide('手再离远一点，让整个手掌进入画面')
+    else if (p.x < W * 0.18 || p.x > W * 0.82) wipeGuide('把手移到画面中间，再上下挥动')
+    else wipeGuide('掌心上下挥动 · 也可滑动屏幕')
+    if (!prev || now - at > 400 || Math.hypot(p.x - prev.x, p.y - prev.y) > H * 0.43) {
+      prev = p
+      at = now
+      extreme = p.y
+      direction = 0
+      return
+    }
+    const map = (q) => ({ x: W * (0.5 + 0.9 * (q.x / W - 0.5)), y: H * clamp(0.5 + 1.95 * (q.y / H - 0.52)) })
+    const d = Math.hypot(p.x - prev.x, p.y - prev.y)
+    at = now
+    const target = map(p)
+    cursorAt(target, true)
+    if (d < Math.max(3, side * 0.012)) return
+    if (!direction && Math.abs(p.y - extreme) > H * 0.04) direction = Math.sign(p.y - extreme)
+    if (direction * (p.y - extreme) > 0) extreme = p.y
+    if (direction * (extreme - p.y) > H * 0.095) {
+      passes = Math.min(4, passes + 1)
+      direction *= -1
+      extreme = p.y
+    }
+    const radius = Math.min(Math.max(side * 0.19, H * 0.125) + passes * side * 0.092, side * 0.56)
+    const start = map(prev)
+    prev = p
+    wipeAt(target, start, radius)
+  }
+  return { move, reset }
+})()
 let quickHands = false,
   handJob = 0
 let samples = [],
@@ -37,7 +101,9 @@ function resetHand() {
   lastPointAt = 0
   noHandSince = 0
   if (!$('gesture').disabled) handStatus()
-  fg.hidden = true
+  shape = ''
+  snowBrush.reset()
+  wipeGuide()
   $('pointer').hidden = true
 }
 function enterPalmView() {
@@ -52,12 +118,19 @@ function palmGuide() {
   $('palmHint').hidden = false
   $('palm').hidden = !handOn
   $('distance').hidden = palmMode
+  $('marker').hidden = front || !stream || palmMode
+  $('marker').textContent = table.active ? '退出定位' : '桌面定位'
+  if (table.active) {
+    $('palmHint').textContent = table.hint
+    return
+  }
   $('palm').textContent = palmMode ? '放回地面' : '掌上托树'
   $('palmHint').textContent = palmMode
-    ? '摊开手掌托住树 · 捏合召唤小鹿'
+    ? '掌心朝上，放在画面下半部 · 慢慢转手'
     : '点按树脚位置 · 滑动旋转' + (handOn ? ' · 捏合召唤' : quickHands ? ' · 挥手召唤' : '')
 }
 function placeTree(x = 0.5, y = 0.681) {
+  table.stop()
   spatial.reset()
   palmMode = false
   anchor = { x, y, scale: Number($('depth').value) / 100 }
@@ -70,7 +143,12 @@ $('palm').onclick = () => {
   if (palmMode) placeTree()
   else {
     spatial.reset()
+    table.stop()
+    palmRoll = palmYaw = palmSeen = 0
+    palmPitch = 0.18
+    spatial.floatTree(false)
     palmMode = true
+    anchor = { x: 0.5, y: 0.65, scale: 0.62 }
     palmGuide()
   }
 }
@@ -79,7 +157,7 @@ function bringSleigh() {
   if (palmMode) placeTree()
   holding = false
   $('motion').hidden = $('recenter').hidden = true
-  $('distance').hidden = $('palm').hidden = true
+  $('marker').hidden = $('distance').hidden = $('palm').hidden = true
   $('summon').hidden = $('palmHint').hidden = true
   musicBox.bell()
   resetHand()
@@ -91,7 +169,7 @@ $('recenter').onclick = () => {
   pose = { ...anchor }
 }
 function drawTrackedTree(dt, away) {
-  const f = 1 - Math.exp(-dt * 10)
+  const f = 1 - Math.exp(-dt * (palmMode ? 18 : 10))
   for (let key of ['x', 'y', 'scale']) pose[key] += (anchor[key] - pose[key]) * f
   const progress =
     stage === 'wipe'
@@ -188,6 +266,10 @@ function setHandUI() {
       : '在屏幕上来回滑动，拂去积雪'
   resetHand()
   handStatus()
+  if (!handOn) {
+    foldFan(false)
+    foldBook(false)
+  }
   if (!handOn && palmMode) placeTree()
   cardGuide()
   palmGuide()
@@ -198,144 +280,131 @@ $('gesture').onclick = () => {
   stopHands()
   notify('已关闭隔空手势')
 }
-// Composite narrow strips of the live frame over the virtual object. The mask
-// follows the knuckles, with tapered finger segments rather than a hand rectangle.
-function occlude(points, span, vw, vh) {
-  const size = Math.min(1, 920 / Math.max(W, H))
-  if (fg.width !== Math.round(W * size) || fg.height !== Math.round(H * size)) {
-    fg.width = Math.round(W * size)
-    fg.height = Math.round(H * size)
-  }
-  fg.hidden = false
-  mask.setTransform(size, 0, 0, size, 0, 0)
-  mask.clearRect(0, 0, W, H)
-  mask.save()
-  mask.lineCap = mask.lineJoin = 'round'
-  mask.shadowColor = '#ffffffe6'
-  mask.shadowBlur = Math.max(1.7, span * size * 0.042)
-  mask.fillStyle = mask.strokeStyle = '#fff'
-  mask.beginPath()
-  for (let i of [0, 1, 2, 5, 9, 13, 17]) mask.lineTo(points[i].x, points[i].y)
-  mask.closePath()
-  mask.fill()
-  mask.lineWidth = span * 0.14
-  mask.stroke()
-  for (let i of [1, 5, 9, 13, 17]) {
-    for (let k = 0; k < 3; k++) {
-      const a = points[i + k],
-        b = points[i + k + 1]
-      mask.lineWidth = span * (i === 1 ? 0.19 : 0.155) * (1 - 0.13 * k)
-      mask.beginPath()
-      mask.moveTo(a.x, a.y)
-      mask.lineTo(b.x, b.y)
-      mask.stroke()
-    }
-  }
-  mask.shadowBlur = 0
-  mask.shadowColor = 'transparent'
-  mask.globalCompositeOperation = 'source-in'
-  mask.translate(W / 2, H / 2)
-  mask.scale(front ? -1 : 1, 1)
-  mask.drawImage(capture.image, -vw / 2, -vh / 2, vw, vh)
-  mask.restore()
+// Landmarks drive controls only. The full camera frame is always behind the tree.
+function supportTree(pts, palm, span, now) {
+  const across = pts[5].x - pts[17].x
+  const rise = pts[5].y - pts[17].y
+  const depth = (pts[5].z || 0) - (pts[17].z || 0)
+  const estimate = Math.hypot(across, rise, depth * 0.65)
+  const size = Math.min(W * 0.52, H * 0.32, Math.max(Math.min(W, H) * 0.19, Math.max(estimate, span) * 1.85))
+  const scale = size / Math.min(H * 0.335, W * 0.707)
+  const x = Math.max(size * 0.42, Math.min(W - size * 0.42, palm.x))
+  const y = Math.max(H * 0.16 + size, Math.min(H * 0.82, palm.y - span * 0.08))
+  const smooth = palmSeen && now - palmSeen < 300 ? 0.52 : 1
+  const follow = (current, goal) => current + (goal - current) * smooth
+  palmRoll = follow(
+    palmRoll,
+    Math.max(-0.29, Math.min(0.29, -Math.atan2(rise * Math.sign(across), Math.abs(across)) * 0.52)),
+  )
+  palmYaw = follow(palmYaw, Math.atan2(depth, Math.max(span * 0.28, Math.abs(across))) * 1.35)
+  palmPitch = follow(palmPitch, 0.22 + 0.24 * Math.min(1, Math.abs(pts[9].y - pts[0].y) / span))
+  palmSeen = now
+  anchor = { x: follow(anchor.x, x / W), y: follow(anchor.y, y / H), scale: follow(anchor.scale, scale) }
+  $('palmHint').textContent =
+    span > W * 0.37
+      ? '手稍微放远，让树和手都入镜'
+      : palm.y < H * 0.46
+        ? '手放低一点，给树顶留出空间'
+        : '慢慢转动手掌 · 捏合召唤小鹿'
 }
-function gestureFrame(pts, now, vw, vh) {
+function gestureFrame(pts, now) {
   const dist = (i, j) => Math.hypot(pts[i].x - pts[j].x, pts[i].y - pts[j].y)
   const span = Math.max(dist(5, 17), dist(0, 9) * 0.8, 12)
-  const fingers = [8, 12, 16, 20].filter((i) => dist(0, i) > dist(0, i - 2) * 1.16)
-  const open = fingers.length >= 3,
-    pointing = fingers.includes(8) && fingers.length < 3
+  const fingers = [8, 12, 16, 20].filter(
+    (i) => dist(0, i) > dist(0, i - 2) * 1.13 && dist(i, i - 3) > span * 0.43,
+  )
+  const open = fingers.length >= 3
+  const pointing = fingers.includes(8) && fingers.length < 3
   const pinch = dist(4, 8) / span
-  const palm = { x: (pts[0].x + pts[9].x) * 0.5, y: (pts[0].y + pts[9].y) * 0.5 }
-  let p = stage === 'wipe' || holding || open ? palm : pts[8]
+  const palm = { x: 0, y: 0 }
+  for (const i of [0, 5, 9, 13, 17]) {
+    const weight = i === 0 ? 0.4 : 0.15
+    palm.x += pts[i].x * weight
+    palm.y += pts[i].y * weight
+  }
+  const fist =
+    !fingers.length &&
+    [8, 12, 16, 20].filter((i) => Math.hypot(pts[i].x - palm.x, pts[i].y - palm.y) < span * 0.87).length >= 3
+  const p = stage === 'wipe' || holding || (!pointing && pinch > 0.45) ? palm : pts[8]
   if (p.x < 0 || p.x > W || p.y < 0 || p.y > H) {
     resetHand()
     return
   }
-  occlude(pts, span, vw, vh)
   const prev = handPoint
   if (!prev) handStatus(true)
-  handPoint = prev ? { x: prev.x * 0.26 + p.x * 0.74, y: prev.y * 0.26 + p.y * 0.74 } : p
+  const mix = prev && Math.hypot(p.x - prev.x, p.y - prev.y) < span * 0.11 ? 0.36 : 0.72
+  handPoint = prev ? { x: prev.x + (p.x - prev.x) * mix, y: prev.y + (p.y - prev.y) * mix } : p
   if (stage === 'wipe') {
-    if (prev && Math.hypot(handPoint.x - prev.x, handPoint.y - prev.y) > 2) wipeAt(handPoint, prev)
-    if (stage !== 'wipe') return
+    if (!prev) snowBrush.reset()
+    snowBrush.move(handPoint, now, span)
+    return
   }
-  if (pinch > 0.5) {
+  if (drawing) return
+  const cursor = $('pointer')
+  cursor.hidden = true
+  const closing = !fist && hover >= 0 && now - lastPointAt < 420 && pinch < 0.43
+  const nextShape = open && pinch > 0.43 ? 'open' : fist && !closing ? 'closed' : ''
+  if (fist) {
+    armed = false
+    pinchStart = 0
+  }
+  if (shape !== nextShape) {
+    shape = nextShape
+    shapeAt = now
+  }
+  if (shape && now - shapeAt >= 145) {
+    if (stage === 'fan' && fanTime > 1.02) foldFan(shape === 'closed')
+    if (stage === 'open' && openTime > 2.1) foldBook(shape === 'closed')
+  }
+  if (pinch > 0.56 && !fist) {
     armed = true
     pinchStart = 0
   }
-  if (pinch < 0.38 && armed) {
+  if (pinch < 0.34 && armed && !fist) {
     if (!pinchStart) pinchStart = now
-    if (now - pinchStart >= 95) {
+    if (now - pinchStart >= 115) {
       armed = false
       if (holding) return bringSleigh()
-      if (stage === 'fan' && hover >= 0 && !drawing) {
-        $('pointer').hidden = true
-        return lift(hover, handPoint)
-      }
+      if (stage === 'fan' && hover >= 0 && !fanFolded) return lift(hover)
     }
-  } else if (pinch > 0.42) pinchStart = 0
+  } else if (pinch > 0.42 || (fist && !closing)) pinchStart = 0
   if (holding) {
-    if (palmMode && open && pinch > 0.46) {
-      const scale = Math.max(0.42, Math.min(1.05, (span * 2.38) / Math.min(H * 0.53, W * 1.09)))
-      const topMargin = H * 0.13 + scale * Math.min(H * 0.53, W * 1.09)
-      anchor = {
-        x: Math.min(0.85, Math.max(0.15, palm.x / W)),
-        y: Math.min(0.91, Math.max(topMargin / H, palm.y / H)),
-        scale,
-      }
-      if (prev) spin += ((handPoint.x - prev.x) / W) * 0.72
-    }
+    if (palmMode && !fist && pinch > 0.4) supportTree(pts, palm, span, now)
     return
   }
   if (stage === 'open') {
-    turnTarget = (handPoint.x / W - 0.5) * 0.64
+    turnTarget = (handPoint.x / W - 0.5) * 0.42
     return
   }
-  const cursor = $('pointer')
-  cursor.hidden = stage === 'show' || drawing
-  cursor.classList.toggle('palm', stage === 'fan' && open)
-  cursor.style.left = handPoint.x + 'px'
-  cursor.style.top = handPoint.y + 'px'
-  let hold = 0
-  if (stage === 'fan' && fanTime > 1.04 && !drawing) {
-    // Finger landmarks can briefly change from pointing to a fist during a pinch.
-    const closing = hover >= 0 && now - lastPointAt < 360 && !pointing && !open
-    if (open && pinch > 0.45 && !closing) {
-      samples = samples.filter((s) => now - s.time < 510)
-      samples.push({ x: palm.x, time: now })
-      if (hover !== -1) {
-        hover = -1
-        highlight(-1)
-        cardGuide()
-      }
-      if (samples.some((s) => Math.abs(s.x - palm.x) > Math.min(W * 0.245, H * 0.22))) return reshuffle()
-    } else if (pointing || pinch < 0.45 || closing) {
-      if (pointing && pinch > 0.45) lastPointAt = now
-      samples = []
-      let i = cardUnder(handPoint, hover)
-      if ((pinch < 0.45 || closing) && hover >= 0) i = hover
-      if (i !== hover) {
-        hover = i
-        hoverAt = now
-        highlight(i)
-        cardGuide()
-        if (i >= 0) musicBox.chime(10 + i, 0, 0.075)
-      }
-      if (i >= 0 && pointing && pinch >= 0.45) {
-        hold = clamp((now - hoverAt) / 1150)
-        if (hold === 1) lift(i, handPoint)
-      }
-    } else {
-      if (hover !== -1) {
-        hover = -1
-        highlight(-1)
-        cardGuide()
-      }
-      samples = []
+  if (stage !== 'fan' || fanTime < 1.04 || fanFolded) return
+  if (open && pinch > 0.45) {
+    samples = samples.filter((s) => now - s.time < 400)
+    samples.push({ x: palm.x, time: now })
+    if (samples.some((s) => Math.abs(s.x - palm.x) > Math.min(W * 0.43, H * 0.34))) return reshuffle()
+  } else samples = []
+  if (!pointing && !closing) {
+    if (hover !== -1 && now - lastPointAt > 275) {
+      hover = -1
+      highlight(-1)
+      cardGuide()
     }
+    return
   }
-  cursor.style.setProperty('--wait', hold * 100 + '%')
+  if (pointing && pinch > 0.45) lastPointAt = now
+  const i = closing ? hover : cardUnder(handPoint, hover)
+  if (i !== hover) {
+    hover = i
+    hoverAt = now
+    highlight(i)
+    cardGuide()
+    if (i >= 0) musicBox.chime(10 + i, 0, 0.075)
+  }
+  const hold = i >= 0 && pointing && pinch >= 0.45 ? clamp((now - hoverAt) / 1150) : 0
+  cursorAt(handPoint).style.setProperty('--wait', hold * 100 + '%')
+  if (hold === 1) {
+    cursor.hidden = true
+    lift(i)
+  }
 }
 function trackHand(now) {
   if (!handOn || !stream || modal.open || stage === 'home' || touchId !== null || clock - lastAction < 0.27) {
@@ -361,6 +430,7 @@ function trackHand(now) {
       }
       resetHand()
       if (stage === 'open') turnTarget = 0
+      if (palmMode) palmGuide()
       return
     }
     noHandSince = 0
@@ -368,8 +438,9 @@ function trackHand(now) {
     const pts = points.map((p) => ({
       x: W * 0.5 + (front ? 0.5 - p.x : p.x - 0.5) * vw,
       y: H * 0.5 + (p.y - 0.5) * vh,
+      z: (p.z || 0) * vw * (front ? -1 : 1),
     }))
-    gestureFrame(pts, now, vw, vh)
+    gestureFrame(pts, now)
   } catch (err) {
     console.warn('Gesture paused', err)
     quickHands = true

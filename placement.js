@@ -21,6 +21,7 @@
     .catch(() => {})
   async function launchXR() {
     if (launch.getAttribute('aria-busy') === 'true') return
+    musicBox.unlock()
     launch.setAttribute('aria-busy', 'true')
     let session,
       source,
@@ -68,6 +69,14 @@
       window.addEventListener('pagehide', exit)
       if (stage !== 'home') return exit()
       xrActive = true
+      musicBox.start()
+      const audio = $('xrSound')
+      audio.textContent = musicBox.muted ? '开启音乐' : '关闭音乐'
+      audio.onclick = () => {
+        musicBox.unlock()
+        audio.textContent = musicBox.toggle() ? '开启音乐' : '关闭音乐'
+        $('sound').classList.toggle('off', musicBox.muted)
+      }
       hud.append(...elements)
       $('xrExit').onclick = exit
       hud.hidden = false
@@ -147,6 +156,7 @@
       }
       const frame = (ms, f) => {
         if (ended) return
+        musicBox.tick()
         session.requestAnimationFrame(frame)
         const vp = f.getViewerPose(local)
         gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer)
@@ -186,6 +196,7 @@
         place.hidden = picking
         size.hidden = drawCards.hidden = picking || !anchor
         back.hidden = !picking
+        cards.style.visibility = book.style.visibility = ''
         hint.hidden = stage === 'open'
         const msg = picking
           ? '轻点同一张卡两次 · 移动手机看纸景'
@@ -207,8 +218,18 @@
           const rect = layer.getViewport(view)
           gl.viewport(rect.x, rect.y, rect.width, rect.height)
           const camera = mul(view.projectionMatrix, view.transform.inverse.matrix)
+          const mvp = mul(camera, model)
+          if (anchor && !paper && view === first) {
+            const cx = mvp[12] + mvp[4] * 0.7,
+              cy = mvp[13] + mvp[5] * 0.7
+            const depth = mvp[15] + mvp[7] * 0.7
+            if (depth < 0 || Math.abs(cx) > depth * 0.76 || Math.abs(cy) > depth * 0.72) {
+              const dir = Math.abs(cx) > Math.abs(cy) ? (cx < 0 ? '左' : '右') : cy < 0 ? '下' : '上'
+              hint.textContent = depth < 0 ? '慢慢转身，找回圣诞树' : '镜头向' + dir + '移动，树在画面外侧'
+            }
+          }
           draw(
-            mul(camera, model),
+            mvp,
             ms / 1000,
             ((rect.height * view.projectionMatrix[5]) / 2) * (anchor ? treeSize() : 1),
             1,

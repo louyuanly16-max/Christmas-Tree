@@ -14,7 +14,7 @@
     <meta property="og:image" content="https://louyuanly16-max.github.io/Christmas-Tree/assets/share.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <link rel="stylesheet" href="style.css?v=3" />
+    <link rel="stylesheet" href="style.css?v=5" />
   </head>
   <body>
     <svg width="0" height="0" class="symbols" aria-hidden="true">
@@ -55,7 +55,7 @@
       <canvas id="frost"></canvas>
       <canvas id="scene"></canvas>
       <header>
-        <button id="sound" class="round" aria-label="关闭音乐">
+        <button id="sound" class="round" aria-label="播放 Jingle Bells">
           <svg><use href="#music" /></svg>
         </button>
         <div id="tools" hidden>
@@ -96,6 +96,7 @@
           <h2>用手擦一擦</h2>
           <span>在屏幕上来回滑动，拂去积雪</span>
         </div>
+        <div id="wipeTip" hidden></div>
         <div class="progress">
           <span id="percent">已擦开 0%</span>
           <div><b id="bar"></b></div>
@@ -115,21 +116,28 @@
       <div id="spatialTools">
         <button id="motion" hidden>开启转向</button>
         <button id="recenter" hidden>居中</button>
+        <button id="marker" hidden>桌面定位</button>
         <button id="palm" hidden>掌上托树</button>
       </div>
-      <label id="distance" hidden>远<input id="depth" aria-label="圣诞树远近" type="range" min="55" max="155" value="100" />近</label>
+      <div id="distance" hidden>
+        <label>远<input id="depth" aria-label="圣诞树远近" type="range" min="55" max="155" value="100" />近</label>
+        <button id="liftTree" aria-pressed="false">悬浮</button>
+      </div>
       <div id="palmHint" hidden></div>
       <button id="summon" hidden>召唤小鹿　✦</button>
       <button id="shuffle" hidden>⟳　重新洗牌</button>
-      <canvas id="foreground" hidden></canvas>
       <div id="pointer" hidden></div>
       <div id="toast" role="status" hidden></div>
     </main>
     <section id="xrControls" hidden>
       <p id="xrHint">缓慢移动手机，寻找明亮的平面</p>
+      <button id="xrSound" aria-label="切换音乐">音乐</button>
       <button id="xrExit">退出</button>
       <button id="xrBack" hidden>回到树旁</button>
-      <label id="xrSize" hidden>小<input id="xrScale" type="range" min="14" max="120" aria-label="树的大小" />大</label>
+      <div id="xrSize" hidden>
+        <label>小<input id="xrScale" type="range" min="14" max="120" aria-label="树的大小" />大</label>
+        <button id="xrLift" aria-pressed="false">悬浮</button>
+      </div>
       <button id="xrDraw" hidden>抽一张贺卡 ✦</button>
       <button id="xrPlace" disabled>寻找平面中</button>
     </section>
@@ -140,21 +148,22 @@
       <div id="detail"></div>
       <div id="choices"></div>
     </dialog>
-    <script src="sound.js"></script>
+    <script src="sound.js?v=5"></script>
     <script src="scene.js?v=3"></script>
     <script src="book.js?v=3"></script>
-    <script src="cards.js?v=3"></script>
+    <script src="cards.js?v=5"></script>
     <script src="assets/qrcode.js"></script>
-    <script src="main.js?v=3"></script>
+    <script src="main.js?v=5"></script>
     <script src="hands/parts.js?v=4"></script>
     <script src="hand-load.js?v=4"></script>
-    <script src="tracking.js?v=3"></script>
-    <script src="gesture.js?v=3"></script>
+    <script src="tracking.js?v=5"></script>
+    <script src="gesture.js?v=5"></script>
     <script src="capture.js?v=3"></script>
     <script src="fir.js"></script>
-    <script src="spatial.js?v=3"></script>
-    <script src="floating.js?v=3"></script>
-    <script src="placement.js?v=3"></script>
+    <script src="table.js?v=5"></script>
+    <script src="spatial.js?v=5"></script>
+    <script src="floating.js?v=5"></script>
+    <script src="placement.js?v=5"></script>
     <script>
       resize()
       requestAnimationFrame(render)

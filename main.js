@@ -84,35 +84,44 @@ $('about').onclick = () => {
     ($('place').hidden
       ? ''
       : '<p>想绕树走动，选「地面放置 · 空间贺卡」。对准地面，看到圆环再放置。这个模式用触屏抽卡。</p>') +
-      '<p>① 相机模式下，先稳住手机，挥手或滑动屏幕擦雪。顶部百分比是指尖识别下载进度，显示「等待手掌」后可用捏合手势。</p>' +
-      '<p>② 用后置镜头对准地面，点一下放树，滑动调远近。按「开启转向」允许方向访问。普通相机根据画面与方向估算位置，漂移时点「居中」。点「掌上托树」可用手托起。</p>' +
-      '<p>③ 捏合或点「召唤小鹿」。张掌挥动洗牌，食指选卡，捏合或停留约一秒抽出。也可以点同一张卡两次。</p>' +
+      '<p>① 相机模式下，先稳住手机，手放远，掌心居中上下挥动，也可滑动屏幕擦雪。顶部百分比是指尖识别下载进度，显示「等待手掌」后可用捏合手势。</p>' +
+      '<p>② 用后置镜头对准地面，点一下放树，滑动调远近。需要绕桌展示时点「桌面定位」，用另一块屏幕或打印的定位图对准后置镜头。按「开启转向」允许方向访问。普通相机根据画面与方向估算位置，漂移时点「居中」。点「掌上托树」可用手托起。</p>' +
+      '<p>③ 捏合或点「召唤小鹿」。握拳收拢，张掌展开，快速横挥洗牌。食指选卡，捏合或停留约一秒抽出。也可以点同一张卡两次。</p>' +
       '<p>相机画面只在本机处理，保存的贺卡不含相机画面。</p>',
     options,
   )
 }
 $('sound').onclick = () => {
   musicBox.unlock()
+  if (!musicBox.playing && !musicBox.muted) {
+    musicBox.start()
+    $('sound').setAttribute('aria-label', '关闭音乐')
+    notify('正在播放 · Jingle Bells', 1600)
+    return
+  }
   const off = musicBox.toggle()
+  if (!off) musicBox.start()
   $('sound').classList.toggle('off', off)
   $('sound').setAttribute('aria-label', off ? '开启音乐' : '关闭音乐')
-  if (!off) musicBox.chime(12)
-  notify(off ? '已静音' : '音乐已开启', 1200)
+
+  notify(off ? '已静音' : '正在播放 · Jingle Bells', 1200)
 }
 function setStage(next) {
   stage = next
   holding = false
-  $('palm').hidden = $('distance').hidden = true
+  $('marker').hidden = $('palm').hidden = $('distance').hidden = true
   $('motion').hidden = $('recenter').hidden = true
   drawing = false
   $('chosen')?.remove()
   $('shuffle').hidden = stage !== 'fan'
   $('summon').hidden = $('palmHint').hidden = true
   if (stage === 'wipe' || stage === 'home') {
+    table.stop()
     book.replaceChildren()
     sheetContext = popContext = null
     spatial.reset()
     palmMode = false
+    spatial.floatTree(false)
     $('depth').value = 100
     anchor = { x: 0.5, y: 0.681, scale: 1 }
     pose = { ...anchor }
@@ -144,6 +153,7 @@ function stopStream() {
   old?.getTracks().forEach((t) => t.stop())
   camera.srcObject = null
   capture.clear()
+  table.stop()
   spatial.stop()
   floating.clear()
   $('motion').hidden = $('recenter').hidden = true
@@ -156,6 +166,7 @@ function stopStream() {
 function home() {
   stopStream()
   musicBox.stop()
+  $('sound').setAttribute('aria-label', '播放 Jingle Bells')
   spin = 0
   bursts = []
   snow.clearRect(0, 0, W, H)
@@ -169,6 +180,7 @@ function demo() {
 }
 async function useCamera(user = !matchMedia('(pointer: coarse)').matches) {
   musicBox.unlock()
+  musicBox.start()
   const switching = !!stream
   const resume = !switching && stage !== 'home' && stage !== 'waiting'
   $('gesture').disabled = true
@@ -178,6 +190,7 @@ async function useCamera(user = !matchMedia('(pointer: coarse)').matches) {
     old.getTracks().forEach((t) => t.stop())
     camera.srcObject = null
     capture.clear()
+    table.stop()
     spatial.stop()
     resetHand()
     world.classList.remove('live')
@@ -304,7 +317,9 @@ function beginWipe() {
   shake = -10
   trail = []
   firstDraw = true
-  musicBox.stop()
+  musicBox.gentle(false)
+  musicBox.start()
+  $('sound').setAttribute('aria-label', musicBox.muted ? '开启音乐' : '关闭音乐')
   setStage('wipe')
   paintSnow()
   frost.style.opacity = 1
@@ -318,13 +333,13 @@ function beginWipe() {
       ? '稳住手机，挥手或滑动屏幕擦雪'
       : '在屏幕上来回滑动，拂去积雪'
 }
-function wipeAt(p, from) {
+function wipeAt(p, from, radius) {
   if (stage !== 'wipe') return
   if (firstDraw) {
     firstDraw = false
     $('guide').style.opacity = 0
   }
-  const r = Math.min(Math.min(W, H) * 0.26, Math.max(52, Math.sqrt(W * H) * 0.139))
+  const r = radius || Math.min(Math.min(W, H) * 0.26, Math.max(52, Math.sqrt(W * H) * 0.139))
   const count = from ? Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / (r * 0.28)) : 1
   for (let n = 1; n <= count; n++) {
     const x = from ? from.x + ((p.x - from.x) * n) / count : p.x,
@@ -378,20 +393,26 @@ function cardGuide() {
   if (stage !== 'fan' || drawing) return
   $('message').innerHTML =
     '选一张圣诞贺卡<small>' +
-    (handOn
-      ? hover >= 0
-        ? '捏合拇指与食指，或保持指向约一秒'
-        : '挥手洗牌 · 食指选卡 · 捏合或停留抽出'
-      : quickHands
-        ? '挥手选卡 · 在卡前轻晃一秒或轻点两次'
-        : picked < 0
-          ? '轻点两次抽卡 · 顶部可开启手势'
-          : '再点一次翻开，或换一张') +
+    (fanFolded
+      ? '张开手掌或轻点牌叠展开'
+      : handOn
+        ? hover >= 0
+          ? '捏合拇指与食指，或保持指向约一秒'
+          : '握拳收拢 · 张掌展开 · 食指选卡'
+        : quickHands
+          ? '挥手选卡 · 在卡前轻晃一秒或轻点两次'
+          : picked < 0
+            ? '轻点两次抽卡 · 顶部可开启手势'
+            : '再点一次翻开，或换一张') +
     '</small>'
 }
 function choose(i) {
   if (drawing) return
   if (stage !== 'fan' || fanTime < 0.98) return
+  if (fanFolded) {
+    foldFan(false)
+    return
+  }
   if (picked !== i) {
     highlight(i)
     cardGuide()
@@ -435,14 +456,18 @@ world.addEventListener('pointerdown', (e) => {
     lastAction = clock + 0.85
     resetHand()
   }
-  if (e.target.closest('button,a,label,input') || touchId !== null) return
+  if (e.target.closest('button,a,label,input,#distance') || touchId !== null) return
+  if (stage === 'open' && bookFolded) foldBook(false)
   touchId = e.pointerId
   world.setPointerCapture(touchId)
   lastTouch = { x: e.clientX, y: e.clientY }
   lastAction = clock
-  if (stage === 'wipe') wipeAt(lastTouch, null)
+  if (stage === 'wipe') {
+    snowBrush.reset()
+    wipeAt(lastTouch, null)
+  }
   if (quickHands) $('pointer').hidden = true
-  groundTap = holding ? lastTouch : null
+  groundTap = holding && !table.active && !palmMode ? lastTouch : null
   if (stage === 'show' && elapsed >= 3.2) {
     musicBox.bell()
     shake = elapsed
@@ -485,7 +510,7 @@ function resize() {
 window.addEventListener('resize', resize)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) musicBox.pause()
-  else if (stage !== 'home') {
+  else if (stage !== 'home' || musicBox.playing) {
     musicBox.unlock()
     frameTime = 0
     audioTime = musicBox.time
@@ -513,6 +538,7 @@ function render(now) {
     requestAnimationFrame(render)
     return
   }
+  musicBox.tick()
   capture.sync()
   if (stream) flow.tick(now)
   ctx.clearRect(0, 0, W, H)
@@ -531,7 +557,6 @@ function render(now) {
     }
     if (stage === 'show' && stream && old < 2.55 && elapsed >= 2.55) enterPalmView()
     audioTime = time
-    musicBox.tick()
     frost.style.opacity = 1 - ease(elapsed / 1.35)
     if (elapsed >= 3.2 && elapsed < 9.6 && Math.floor((elapsed - 3.2) * 5) > Math.floor((old - 3.2) * 5))
       musicBox.hush(0.12, 0.047, 390)
@@ -571,6 +596,7 @@ function render(now) {
         musicBox.chime(19, 0.17)
         musicBox.chime(24, 0.3)
       }
+      animateFold(dt)
       drawBook()
       if (openTime >= 2.15) $('finish').hidden = false
     }
