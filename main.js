@@ -83,8 +83,11 @@ $('about').onclick = () => {
     '圣诞树',
     ($('place').hidden
       ? ''
-      : '<p>要绕树走动，请在首页选择「放到现实中」，对准地面，等圆环出现后轻点放置。退出空间放置，回到首页即可开启手势。</p>') +
-      '<p>① 点「相机 · 隔空手势」允许摄像头访问。免相机模式下，也能随时点顶部「开启手势」接入镜头，保留进度。</p><p>② 挥动手掌擦雪，再摊开手掌托住树。后置镜头下转动手机可看不同角度，轻点重新定位。捏合拇指和食指召唤小鹿，也可以点屏幕放置、点按钮继续。</p><p>③ 张开手掌左右挥动洗牌，食指指向一张卡。捏合或停留约一秒抽出，也可轻点两次。每张邮票里藏着不同的折纸场景，左右移动手指可转动纸景。</p><p>画面仅在本机处理，保存的贺卡不含相机画面。</p>',
+      : '<p>想绕树走动，选「地面放置 · 空间贺卡」。对准地面，看到圆环再放置。这个模式用触屏抽卡。</p>') +
+      '<p>① 相机模式下，先稳住手机，挥手或滑动屏幕擦雪。顶部百分比是指尖识别下载进度，显示「等待手掌」后可用捏合手势。</p>' +
+      '<p>② 用后置镜头对准地面，点一下放树，滑动调远近。按「开启转向」允许方向访问。普通相机根据画面与方向估算位置，漂移时点「居中」。点「掌上托树」可用手托起。</p>' +
+      '<p>③ 捏合或点「召唤小鹿」。张掌挥动洗牌，食指选卡，捏合或停留约一秒抽出。也可以点同一张卡两次。</p>' +
+      '<p>相机画面只在本机处理，保存的贺卡不含相机画面。</p>',
     options,
   )
 }
@@ -99,16 +102,27 @@ $('sound').onclick = () => {
 function setStage(next) {
   stage = next
   holding = false
+  $('palm').hidden = $('distance').hidden = true
   $('motion').hidden = $('recenter').hidden = true
   drawing = false
   $('chosen')?.remove()
   $('shuffle').hidden = stage !== 'fan'
   $('summon').hidden = $('palmHint').hidden = true
   if (stage === 'wipe' || stage === 'home') {
+    book.replaceChildren()
+    sheetContext = popContext = null
     spatial.reset()
+    palmMode = false
+    $('depth').value = 100
     anchor = { x: 0.5, y: 0.681, scale: 1 }
     pose = { ...anchor }
   }
+  if (next === 'fan' || next === 'open') {
+    if (stream) {
+      $('recenter').hidden = false
+      spatial.ready()
+    }
+  } else floating.clear()
   world.dataset.stage = next
   $('message').innerHTML = ''
   $('home').hidden = !['home', 'waiting'].includes(stage)
@@ -131,13 +145,13 @@ function stopStream() {
   camera.srcObject = null
   capture.clear()
   spatial.stop()
+  floating.clear()
   $('motion').hidden = $('recenter').hidden = true
   world.classList.remove('live')
   $('switch').hidden = true
   $('switch').disabled = false
   $('gesture').disabled = false
-  handOn = false
-  setHandUI()
+  stopHands()
 }
 function home() {
   stopStream()
@@ -222,9 +236,9 @@ async function useCamera(user = !matchMedia('(pointer: coarse)').matches) {
     }
     spatial.start()
     world.classList.add('live')
-    if (holding) {
+    if (holding || stage === 'fan' || stage === 'open') {
       spatial.ready()
-      $('recenter').hidden = front
+      $('recenter').hidden = false
     }
     $('switch').hidden = false
     videoTime = -1
@@ -272,14 +286,15 @@ $('start').onclick = () => useCamera()
 $('demo').onclick = demo
 $('switch').onclick = () => useCamera(!front)
 // A normalized coverage map counts overlapping strokes only once.
+const wipeTarget = 0.52
 const cols = 72,
   rows = 108,
   coverage = new Uint8Array(cols * rows)
 let cleared = 0
 function progress() {
   const percent = cleared / coverage.length
-  $('percent').textContent = '已擦开 ' + Math.floor(percent * 100) + '%  /  目标 70%'
-  $('bar').style.width = Math.min(100, (percent * 100) / 0.7) + '%'
+  $('percent').textContent = '已擦开 ' + Math.floor(percent * 100) + '%  /  目标 52%'
+  $('bar').style.width = Math.min(100, (percent * 100) / wipeTarget) + '%'
 }
 function beginWipe() {
   elapsed = 0
@@ -299,7 +314,9 @@ function beginWipe() {
   $('guide').style.opacity = 1
   $('guide').querySelector('span').textContent = handOn
     ? '挥动手掌，或在屏幕上来回滑动'
-    : '在屏幕上来回滑动，拂去积雪'
+    : quickHands
+      ? '稳住手机，挥手或滑动屏幕擦雪'
+      : '在屏幕上来回滑动，拂去积雪'
 }
 function wipeAt(p, from) {
   if (stage !== 'wipe') return
@@ -307,7 +324,7 @@ function wipeAt(p, from) {
     firstDraw = false
     $('guide').style.opacity = 0
   }
-  const r = Math.min(Math.min(W, H) * 0.26, Math.max(52, Math.sqrt(W * H) * 0.119))
+  const r = Math.min(Math.min(W, H) * 0.26, Math.max(52, Math.sqrt(W * H) * 0.139))
   const count = from ? Math.ceil(Math.hypot(p.x - from.x, p.y - from.y) / (r * 0.28)) : 1
   for (let n = 1; n <= count; n++) {
     const x = from ? from.x + ((p.x - from.x) * n) / count : p.x,
@@ -328,14 +345,16 @@ function wipeAt(p, from) {
       }
     }
   }
-  burst(p.x, p.y + 24, 5, 105)
+  burst(p.x, p.y + r * 0.6, 8, 145)
   progress()
   if (clock - lastRustle > 0.108) {
     musicBox.hush(0.2, 0.058, 4200)
     lastRustle = clock
   }
-  if (cleared >= coverage.length * 0.7) {
+  if (cleared >= coverage.length * wipeTarget) {
+    burst(p.x, p.y, 65, 235)
     setStage('show')
+    if (stream) spatial.reset()
     elapsed = 0
     audioTime = musicBox.time
     musicBox.start()
@@ -363,9 +382,11 @@ function cardGuide() {
       ? hover >= 0
         ? '捏合拇指与食指，或保持指向约一秒'
         : '挥手洗牌 · 食指选卡 · 捏合或停留抽出'
-      : picked < 0
-        ? '轻点两次抽卡 · 顶部可开启手势'
-        : '再点一次翻开，或换一张') +
+      : quickHands
+        ? '挥手选卡 · 在卡前轻晃一秒或轻点两次'
+        : picked < 0
+          ? '轻点两次抽卡 · 顶部可开启手势'
+          : '再点一次翻开，或换一张') +
     '</small>'
 }
 function choose(i) {
@@ -408,25 +429,20 @@ $('save').onclick = async () => {
     $('save').disabled = false
   }
 }
+let groundTap
 world.addEventListener('pointerdown', (e) => {
   if (e.target.closest('.card')) {
     lastAction = clock + 0.85
     resetHand()
   }
-  if (e.target.closest('button,a') || touchId !== null) return
+  if (e.target.closest('button,a,label,input') || touchId !== null) return
   touchId = e.pointerId
   world.setPointerCapture(touchId)
   lastTouch = { x: e.clientX, y: e.clientY }
   lastAction = clock
   if (stage === 'wipe') wipeAt(lastTouch, null)
-  if (holding) {
-    spatial.reset()
-    anchor = {
-      x: Math.min(0.82, Math.max(0.18, e.clientX / W)),
-      y: Math.min(0.9, Math.max(0.52, e.clientY / H)),
-      scale: 0.85,
-    }
-  }
+  if (quickHands) $('pointer').hidden = true
+  groundTap = holding ? lastTouch : null
   if (stage === 'show' && elapsed >= 3.2) {
     musicBox.bell()
     shake = elapsed
@@ -435,6 +451,7 @@ world.addEventListener('pointerdown', (e) => {
 world.addEventListener('pointermove', (e) => {
   if (e.pointerId !== touchId) return
   const p = { x: e.clientX, y: e.clientY }
+  if (groundTap && Math.hypot(p.x - groundTap.x, p.y - groundTap.y) > 8) groundTap = null
   if (stage === 'wipe') wipeAt(p, lastTouch)
   else if (stage === 'show') spin += (p.x - lastTouch.x) * 0.008
   if (stage === 'open') turnTarget = (p.x / W - 0.5) * 0.7
@@ -443,6 +460,13 @@ world.addEventListener('pointermove', (e) => {
 })
 function release(e) {
   if (e.pointerId !== touchId) return
+  if (holding && groundTap && e.type === 'pointerup') {
+    placeTree(
+      Math.max(0.08, Math.min(0.92, groundTap.x / W)),
+      Math.max(0.35, Math.min(0.88, groundTap.y / H)),
+    )
+  }
+  groundTap = null
   touchId = null
   lastTouch = null
   turnTarget = 0
@@ -452,6 +476,7 @@ world.addEventListener('pointercancel', release)
 world.addEventListener('lostpointercapture', release)
 function resize() {
   resizeScene()
+  if (stream) spatial.reset()
   if (stage === 'wipe') {
     paintSnow()
     for (const [x, y, r] of trail) erase(x * W, y * H, r * Math.sqrt(W * H))
@@ -484,7 +509,12 @@ function render(now) {
     quality = 0.58
     lowFrames = 0
   }
+  if (xrActive) {
+    requestAnimationFrame(render)
+    return
+  }
   capture.sync()
+  if (stream) flow.tick(now)
   ctx.clearRect(0, 0, W, H)
   if (stage === 'home' || stage === 'waiting') {
     openingSky(clock)
@@ -517,10 +547,10 @@ function render(now) {
     const away = ease((elapsed - 11.35) / 1.06),
       opening = ease((elapsed - 11.2) / 0.48)
     const sky = stage === 'fan' || stage === 'open' ? ease((elapsed - 11.56) / 0.95) : 0
-    if (sky < 1) {
-      parade(elapsed, dt, away, false, opening)
+    if (sky < 1 || stream) {
+      if (sky < 1) parade(elapsed, dt, away, false, opening)
       drawTrackedTree(dt, away)
-      parade(elapsed, dt, away, true, opening)
+      if (sky < 1) parade(elapsed, dt, away, true, opening)
     }
     if (sky > 0) cardSky(clock, sky)
     if (stage === 'fan') {

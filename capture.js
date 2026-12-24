@@ -79,7 +79,7 @@ const capture = (() => {
     const opacity = Number(frost.style.opacity)
     if (opacity > 0) {
       ctx.save()
-      ctx.globalAlpha = opacity * 0.46
+      ctx.globalAlpha = opacity * 0.93
       ctx.drawImage(frost, 0, 0, W, H)
       ctx.restore()
     }
@@ -91,11 +91,11 @@ const capture = (() => {
     const drawingCards = stage === 'fan' || stage === 'open'
     if (drawingCards) {
       const shade = ctx.createRadialGradient(W * 0.54, H * 0.48, 0, W * 0.54, H * 0.48, Math.max(W, H) * 0.65)
-      shade.addColorStop(0, '#43235e8c')
-      shade.addColorStop(0.56, '#18133ba8')
-      shade.addColorStop(1, '#0c1231de')
+      shade.addColorStop(0, '#43235e09')
+      shade.addColorStop(0.56, '#18133b1a')
+      shade.addColorStop(1, '#0c12315a')
       ctx.fillStyle = shade
-    } else ctx.fillStyle = stage === 'wipe' ? '#1917351c' : '#08071a21'
+    } else ctx.fillStyle = stage === 'wipe' ? '#1715360c' : '#08071a0a'
     ctx.fillRect(0, 0, W, H)
     const [vw, vh] = layout()
     ctx.translate(W / 2, H / 2)

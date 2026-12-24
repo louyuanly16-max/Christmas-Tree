@@ -1,0 +1,92 @@
+const handParts = {
+  "hand_landmarker.task": {
+    "parts": [
+      [
+        "b95ac0126bf19cb4ab29.bin",
+        524288
+      ],
+      [
+        "b12dbb80c9c865ba5057.bin",
+        524288
+      ],
+      [
+        "12fdba7ea53b9f51ea81.bin",
+        524288
+      ],
+      [
+        "c4adf24eef4d649f272f.bin",
+        524288
+      ],
+      [
+        "8047aa58a58ca9764983.bin",
+        524288
+      ],
+      [
+        "c0cfcdc067a74003f999.bin",
+        524288
+      ],
+      [
+        "9b5c787b96c707a7179a.bin",
+        524288
+      ],
+      [
+        "1011b43ba408e8836786.bin",
+        524288
+      ],
+      [
+        "fc4b966ad310a43923a4.bin",
+        524288
+      ],
+      [
+        "bee32988c2fcbee47fba.bin",
+        524288
+      ],
+      [
+        "9140ff8511be7374ad9f.bin",
+        524288
+      ],
+      [
+        "ebb7d8e9276443fd0fbd.bin",
+        86631
+      ]
+    ],
+    "length": 7819105
+  },
+  "vision_wasm_internal.wasm": {
+    "parts": [
+      [
+        "6ed268271f94e0ccb05a.bin",
+        524288
+      ],
+      [
+        "975159419980149b1586.bin",
+        524288
+      ],
+      [
+        "086147c0ed89fe6fee45.bin",
+        524288
+      ],
+      [
+        "8271269b2fc67e8166de.bin",
+        524288
+      ],
+      [
+        "af5b80e6ff61ed20ebad.bin",
+        524288
+      ],
+      [
+        "34ee93994bb63555e5dc.bin",
+        524288
+      ],
+      [
+        "108ac43dceb459c3629f.bin",
+        524288
+      ],
+      [
+        "b02df5e89e4614838caa.bin",
+        517625
+      ]
+    ],
+    "length": 14754812
+  }
+}

@@ -1,118 +1,242 @@
-// WebXR and the inline hand tracker take turns using the camera.
+// WebXR provides metric camera poses. A hit and a single camera-facing card frame
+// stay in local space. The overlay is reprojected on every XR frame, not locked to the HUD.
 ;(() => {
   const launch = $('place'),
     hud = $('xrControls'),
     place = $('xrPlace'),
     hint = $('xrHint')
-  const reveal = () => {
-    launch.hidden = false
-    $('home').classList.add('has-placement')
-  }
+  const drawCards = $('xrDraw'),
+    size = $('xrSize'),
+    back = $('xrBack')
+  const { move, mul, scale, turn } = spatial
   if (!navigator.xr?.isSessionSupported || !window.XRWebGLLayer) return
   navigator.xr
     .isSessionSupported('immersive-ar')
     .then((ok) => {
       if (!ok) return
-      reveal()
-      launch.onclick = async () => {
-        if (launch.getAttribute('aria-busy') === 'true') return
-        launch.setAttribute('aria-busy', 'true')
-        let session,
-          source,
-          ended = false,
-          render3d
-        function cleanup() {
-          ended = true
-          source?.cancel()
-          hud.hidden = true
-          place.onclick = $('xrExit').onclick = null
-          launch.removeAttribute('aria-busy')
-          window.removeEventListener('pagehide', exit)
-          if (render3d) render3d.gl.getExtension('WEBGL_lose_context')?.loseContext()
-        }
-        const exit = () => session?.end().catch(() => {})
-        try {
-          session = await navigator.xr.requestSession('immersive-ar', {
-            requiredFeatures: ['hit-test', 'dom-overlay'],
-            domOverlay: { root: hud },
-          })
-          session.addEventListener('end', cleanup, { once: true })
-          window.addEventListener('pagehide', exit)
-          $('xrExit').onclick = exit
-          hud.hidden = false
-          place.disabled = true
-          place.textContent = '寻找平面中'
-          hint.textContent = '缓慢移动手机，对准地面或桌面'
-          render3d = spatial.createRenderer()
-          const { gl, draw } = render3d
-          await gl.makeXRCompatible()
-          if (ended) return
-          const layer = new XRWebGLLayer(session, gl, { alpha: true })
-          session.updateRenderState({ baseLayer: layer })
-          const local = await session.requestReferenceSpace('local')
-          const viewer = await session.requestReferenceSpace('viewer')
-          source = await session.requestHitTestSource({ space: viewer })
-          let hit = null,
-            anchor = null
-          place.onclick = () => {
-            if (anchor) {
-              anchor = null
-              hit = null
-              place.disabled = true
-              return
-            }
-            if (hit) anchor = hit.slice()
-          }
-          const frame = (ms, f) => {
-            if (ended) return
-            session.requestAnimationFrame(frame)
-            const viewerPose = f.getViewerPose(local)
-            gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer)
-            gl.clearColor(0, 0, 0, 0)
-            gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-            hit = null
-            if (viewerPose && !anchor) {
-              for (const result of f.getHitTestResults(source)) {
-                const m = result.getPose(local)?.transform.matrix
-                if (m && m[5] > 0.9) {
-                  hit = m
-                  break
-                }
-              }
-            }
-            place.disabled = !anchor && !hit
-            const msg = anchor
-              ? '绕着树走动，自由查看各个角度'
-              : hit
-                ? '对准圆环，留出约两米距离'
-                : '缓慢移动手机，对准地面或桌面'
-            if (hint.textContent !== msg) hint.textContent = msg
-            const action = anchor ? '重新放置' : hit ? '放置圣诞树' : '寻找平面中'
-            if (place.textContent !== action) place.textContent = action
-            const target = anchor || hit
-            if (!viewerPose || !target) return
-            const model = spatial.move(target[12], target[13], target[14])
-            for (const view of viewerPose.views) {
-              const vp = layer.getViewport(view)
-              gl.viewport(vp.x, vp.y, vp.width, vp.height)
-              const vpMatrix = spatial.mul(view.projectionMatrix, view.transform.inverse.matrix)
-              draw(
-                spatial.mul(vpMatrix, model),
-                ms / 1000,
-                (vp.height * view.projectionMatrix[5]) / 2,
-                1,
-                !anchor,
-              )
-            }
-          }
-          if (!ended) session.requestAnimationFrame(frame)
-        } catch (error) {
-          if (session) await session.end().catch(() => {})
-          if (!ended) cleanup()
-          console.warn('Spatial placement unavailable', error)
-          notify('未进入空间放置，请确认 AR 权限，或选择相机手势模式', 5000)
-        }
-      }
+      launch.hidden = false
+      $('home').classList.add('has-placement')
+      launch.onclick = launchXR
     })
     .catch(() => {})
+  async function launchXR() {
+    if (launch.getAttribute('aria-busy') === 'true') return
+    launch.setAttribute('aria-busy', 'true')
+    let session,
+      source,
+      ended = false,
+      render3d,
+      hit,
+      anchor,
+      paper,
+      lastTime,
+      liveAnchor,
+      revision = 0
+    const elements = [cards, book, $('finish'), $('shuffle'), modal]
+    const parents = elements.map((el) => [el.parentElement, el.nextSibling])
+    function dropAnchor() {
+      revision++
+      liveAnchor?.delete?.()
+      liveAnchor = anchor = hit = paper = null
+    }
+    function cleanup() {
+      if (ended) return
+      ended = true
+      dropAnchor()
+      source?.cancel()
+      hud.hidden = true
+      place.onclick = drawCards.onclick = back.onclick = $('xrExit').onclick = null
+      launch.removeAttribute('aria-busy')
+      window.removeEventListener('pagehide', exit)
+      if (xrActive) {
+        modal.close()
+        for (let i = elements.length - 1; i >= 0; i--) parents[i][0].insertBefore(elements[i], parents[i][1])
+        xrActive = false
+        home()
+        frameTime = 0
+      }
+      render3d?.gl.getExtension('WEBGL_lose_context')?.loseContext()
+    }
+    const exit = () => session?.end().catch(cleanup)
+    try {
+      session = await navigator.xr.requestSession('immersive-ar', {
+        requiredFeatures: ['hit-test', 'dom-overlay'],
+        optionalFeatures: ['anchors'],
+        domOverlay: { root: hud },
+      })
+      session.addEventListener('end', cleanup, { once: true })
+      window.addEventListener('pagehide', exit)
+      if (stage !== 'home') return exit()
+      xrActive = true
+      hud.append(...elements)
+      $('xrExit').onclick = exit
+      hud.hidden = false
+      size.hidden = back.hidden = drawCards.hidden = true
+      place.hidden = hint.hidden = false
+      place.disabled = true
+      place.textContent = '寻找平面中'
+      hint.textContent = '缓慢移动手机，对准地面或桌面'
+      render3d = spatial.createRenderer()
+      const { gl, draw } = render3d
+      await gl.makeXRCompatible()
+      if (ended) return
+      const layer = new XRWebGLLayer(session, gl, { alpha: true })
+      session.updateRenderState({ baseLayer: layer })
+      const local = await session.requestReferenceSpace('local')
+      const viewer = await session.requestReferenceSpace('viewer')
+      source = await session.requestHitTestSource({ space: viewer })
+      if (ended) {
+        source.cancel()
+        return
+      }
+      let placing = false,
+        viewerPosition,
+        viewFocal
+      const treeSize = () => Number($('xrScale').value) / 100
+      place.onclick = () => {
+        if (anchor) {
+          dropAnchor()
+          place.disabled = true
+        } else if (hit) placing = true
+      }
+      back.onclick = () => {
+        paper = null
+        setStage('show')
+        $('chosen')?.remove()
+      }
+      drawCards.onclick = () => {
+        if (!anchor || !viewerPosition) return
+        const dx = viewerPosition.x - anchor[12],
+          dz = viewerPosition.z - anchor[14]
+        const d = Math.max(0.2, Math.hypot(dx, dz))
+        const yaw = Math.atan2(dx, dz)
+        const h = treeSize() * 1.52
+        const front = Math.min(0.68, d * 0.26)
+        const y =
+          anchor[13] +
+          Math.min(h * 0.92, h * 0.52 + (Math.max(0, viewerPosition.y - anchor[13] - h * 0.52) * front) / d)
+        const center = move(anchor[12] + (dx / d) * front, y, anchor[14] + (dz / d) * front)
+        const pitch = Math.atan2(viewerPosition.y - y, d - front)
+        const dist = Math.hypot(d - front, viewerPosition.y - y)
+        paper = {
+          matrix: mul(center, mul(turn(yaw, 2, 0), turn(-pitch, 1, 2))),
+          span: Math.min(1.35, (Math.min(W, H * 0.81) * 0.83 * dist) / viewFocal),
+          origin: [anchor[12], anchor[13], anchor[14]],
+        }
+        musicBox.unlock()
+        fan()
+      }
+      function placeAt(result, dist) {
+        anchor = hit.slice()
+        placing = false
+        $('xrScale').value = Math.round(
+          Math.max(0.19, Math.min(0.85, (dist * Math.min(H * 0.34, W * 0.72)) / (viewFocal * 1.52))) * 100,
+        )
+        const id = ++revision
+        if (result.createAnchor) {
+          try {
+            result
+              .createAnchor()
+              .then((a) => {
+                if (ended || id !== revision) a.delete()
+                else liveAnchor = a
+              })
+              .catch(() => {})
+          } catch {}
+        }
+      }
+      const frame = (ms, f) => {
+        if (ended) return
+        session.requestAnimationFrame(frame)
+        const vp = f.getViewerPose(local)
+        gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer)
+        gl.clearColor(0, 0, 0, 0)
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
+        const dt = lastTime ? Math.min(0.08, (ms - lastTime) / 1000) : 0
+        lastTime = ms
+        const first = vp?.views[0]
+        const tracked = liveAnchor && f.getPose(liveAnchor.anchorSpace, local)
+        if (!first || (liveAnchor && !tracked)) {
+          cards.style.visibility = book.style.visibility = 'hidden'
+          hint.hidden = false
+          hint.textContent = '请缓慢移回刚才的区域'
+          place.disabled = drawCards.disabled = true
+          return
+        }
+        drawCards.disabled = false
+        if (tracked) anchor = tracked.transform.matrix
+        viewerPosition = first.transform.position || { x: 0, y: 0, z: 0 }
+        viewFocal = H * first.projectionMatrix[5] * 0.5
+        let d = 0
+        hit = null
+        if (!anchor) {
+          for (const result of f.getHitTestResults(source)) {
+            const m = result.getPose(local)?.transform.matrix
+            if (!m || m[5] < 0.91) continue
+            d = Math.hypot(viewerPosition.x - m[12], viewerPosition.y - m[13], viewerPosition.z - m[14])
+            if (d < 0.45 || d > 8) continue
+            hit = m
+            if (placing) placeAt(result, d)
+            break
+          }
+          placing = false
+        }
+        const picking = !!paper
+        place.disabled = !anchor && !hit
+        place.hidden = picking
+        size.hidden = drawCards.hidden = picking || !anchor
+        back.hidden = !picking
+        hint.hidden = stage === 'open'
+        const msg = picking
+          ? '轻点同一张卡两次 · 移动手机看纸景'
+          : anchor
+            ? '绕树走动，或抽一张悬浮贺卡'
+            : hit
+              ? '距镜头 ' + d.toFixed(1) + ' 米 · 轻点放置'
+              : '对准地面，缓慢移动手机'
+        if (hint.textContent !== msg) hint.textContent = msg
+        const action = anchor ? '重新放置' : hit ? '放置圣诞树' : '寻找平面中'
+        if (place.textContent !== action) place.textContent = action
+        const target = anchor || hit
+        if (!target) return
+        const model = mul(
+          move(target[12], target[13], target[14]),
+          scale(anchor ? treeSize() : Math.min(1, d * 0.32)),
+        )
+        for (const view of vp.views) {
+          const rect = layer.getViewport(view)
+          gl.viewport(rect.x, rect.y, rect.width, rect.height)
+          const camera = mul(view.projectionMatrix, view.transform.inverse.matrix)
+          draw(
+            mul(camera, model),
+            ms / 1000,
+            ((rect.height * view.projectionMatrix[5]) / 2) * (anchor ? treeSize() : 1),
+            1,
+            !anchor,
+          )
+          if (paper && view === first) {
+            const adjust = move(...paper.origin.map((v, i) => anchor[12 + i] - v))
+            floating.update(mul(camera, mul(adjust, paper.matrix)), paper.span, ms / 1000)
+            if (stage === 'fan') {
+              fanTime += dt
+              if (drawing) {
+                drawTime += dt
+                flyCard()
+              }
+            } else if (stage === 'open') {
+              openTime += dt
+              drawBook()
+              if (openTime >= 2.15) $('finish').hidden = false
+            }
+          }
+        }
+      }
+      if (!ended) session.requestAnimationFrame(frame)
+    } catch (error) {
+      if (session) await session.end().catch(() => {})
+      cleanup()
+      console.warn('Spatial placement unavailable', error)
+      notify('未进入空间放置，请确认 AR 权限，或选择相机手势模式', 5000)
+    }
+  }
 })()

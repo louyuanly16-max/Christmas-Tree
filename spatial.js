@@ -53,8 +53,8 @@ const spatial = (() => {
       p.xz *= 0.28 + 0.72 * grow;
       gl_Position=mvp*vec4(p,1.);
       rgb=tint;
-      light=0.72+0.28*sin(time*2.3+position.x*98.+position.z*153.+position.y*11.);
-      gl_PointSize=clamp(radius*focal*5.8/max(0.05,gl_Position.w),2.,160.);
+      light=0.8+0.2*sin(time*2.3+position.x*98.+position.z*153.+position.y*11.);
+      gl_PointSize=clamp(radius*focal*7.2/max(0.05,gl_Position.w),2.,160.);
     }`,
     )
     shader(
@@ -72,7 +72,7 @@ const spatial = (() => {
         gl_FragColor=vec4(rgb*a,a);
       }else{
         float a=rgb.r;
-        gl_FragColor=vec4(.047*a,.042*a,.105*a,a);
+        gl_FragColor=vec4(vec3(.047,.042,.105)*a+vec3(1.,.62,.36)*rgb.g,a+rgb.g);
       }
     }`,
     )
@@ -89,9 +89,29 @@ const spatial = (() => {
       rgb = (color) => [0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16) / 255)
     if (!geometry) geometry = buildFir()
     const disk = (i, r) => [r * cos((i * tau) / 64), 0.002, r * sin((i * tau) / 64)]
-    for (let i = 0; i < 64; i++) {
-      data.push(0, 0.002, 0, 0.81, 0, 0, 0, ...disk(i, 0.59), 0, 0, 0, 0, ...disk(i + 1, 0.59), 0, 0, 0, 0)
+    // Feathered contact shadow with a subtle pool of warm reflected light.
+    const rings = [
+      [0, 0.78, 0],
+      [0.105, 0.66, 0.04],
+      [0.24, 0.43, 0.09],
+      [0.43, 0.2, 0.13],
+      [0.54, 0.09, 0.065],
+      [0.72, 0, 0],
+    ]
+    function shadePoint(i, k) {
+      const [r, alpha, gold] = rings[k]
+      const p = disk(i, r)
+      data.push(...p, alpha, gold, 0, 0)
     }
+    for (let i = 0; i < 64; i++)
+      for (let k = 1; k < rings.length; k++) {
+        shadePoint(i, k - 1)
+        shadePoint(i, k)
+        shadePoint(i + 1, k)
+        shadePoint(i, k - 1)
+        shadePoint(i + 1, k)
+        shadePoint(i + 1, k - 1)
+      }
     const base = data.length / 7
     for (const { points, color } of geometry.faces) {
       const [a, b, c] = points
@@ -175,15 +195,20 @@ const spatial = (() => {
     const roll = signed(Math.atan2(-cos(b) * sin(g), sin(b)) - screenAngle)
     if (Math.abs(pitch) > 1.43) return
     reading = { yaw, pitch, roll, screenAngle }
-    if (!zero || zero.screenAngle !== screenAngle) zero = reading
+    if (!zero || zero.screenAngle !== screenAngle) reset()
     if (!$('motion').hidden) $('motion').hidden = true
   }
   function reset() {
     zero = reading
+    offset.x = offset.y = parallax = 0
+    zoom = 1
+    lastReading = null
+    flow.reset()
   }
   function stop() {
     window.removeEventListener('deviceorientation', orient)
     zero = reading = null
+    reset()
     listening = false
     $('motion').hidden = true
   }
@@ -212,14 +237,82 @@ const spatial = (() => {
   function ready() {
     $('motion').hidden =
       front || granted || !!reading || typeof window.DeviceOrientationEvent?.requestPermission !== 'function'
-    reset()
+  }
+  const offset = { x: 0, y: 0 }
+  let zoom = 1,
+    lastReading = null,
+    parallax = 0
+  function angles() {
+    if (!reading || front || !zero || palmMode) return { yaw: 0, pitch: 0, roll: 0 }
+    return {
+      yaw: signed(reading.yaw - zero.yaw),
+      pitch: reading.pitch - zero.pitch,
+      roll: signed(reading.roll - zero.roll),
+    }
+  }
+  function focus() {
+    const [vw, vh] = capture.layout()
+    return Math.max(vw, vh) * 0.82
+  }
+  function observe(m) {
+    if (front || palmMode || stage === 'wipe') return
+    const a = angles(),
+      prev = lastReading
+    lastReading = a
+    if (!m || !prev) return
+    const focal = focus()
+    const dx = focal * signed(a.yaw - prev.yaw),
+      dy = focal * (a.pitch - prev.pitch)
+    // Translation left over after device rotation supplies small lateral parallax.
+    // On devices with no gyro the image itself drives the full displacement.
+    const residual = (pixel, gyro) => {
+      if (!reading) return pixel
+      if (Math.abs(gyro) > Math.max(5, Math.abs(pixel) * 1.6)) return 0
+      return (pixel - gyro) * (Math.abs(gyro) < 1 ? 0.95 : 0.36)
+    }
+    const tx = residual(m.x, dx),
+      ty = residual(m.y, dy)
+    offset.x = clampTo(offset.x + tx, W * 1.45)
+    offset.y = clampTo(offset.y + ty, H * 1.35)
+    parallax = clampTo(parallax + tx / focal, 1)
+    zoom = Math.max(0.6, Math.min(1.7, zoom * (1 + m.zoom * 0.8)))
+  }
+  function scale(k) {
+    const mat = I()
+    mat[0] = mat[5] = mat[10] = k
+    return mat
+  }
+  function frame() {
+    const focal = focus()
+    const fy = (2 * focal) / H
+    const size = Math.min(H * 0.335, W * 0.707) * pose.scale * zoom
+    const depth = (focal * 1.52) / size
+    const a = angles()
+    const projection = [(fy * H) / W, 0, 0, 0, 0, fy, 0, 0, 0, 0, -1.001, -1, 0, 0, -0.06, 0]
+    const base = move(
+      (((pose.x - 0.5) * W + offset.x) * depth) / focal,
+      (((0.5 - pose.y) * H - offset.y) * depth) / focal,
+      -depth,
+    )
+    const rotation = mul(turn(a.roll, 0, 1), mul(turn(a.pitch, 1, 2), turn(-a.yaw, 2, 0)))
+    const camera = mul(projection, rotation)
+    const pitch = palmMode ? 0.24 : Math.max(0.06, Math.min(0.83, zero ? -zero.pitch : 0.21))
+    const floor = mul(mul(camera, base), turn(pitch, 1, 2))
+    const tree = mul(floor, turn(spin + parallax, 2, 0))
+    const paper = mul(mul(camera, base), mul(move(0, 0.56, depth * 0.22), turn(parallax * 0.75, 2, 0)))
+    const span = (Math.min(W, H * 0.81) * 0.87 * (depth * 0.78)) / (focal * zoom)
+    return { tree, paper, span, focal }
   }
   function drawView(t, progress, away) {
-    if (failed || progress <= 0) return false
+    if (progress <= 0) return false
+    const { tree, paper, span, focal } = frame()
+    const dealing = stage === 'fan' || stage === 'open'
+    if (dealing) floating.update(paper, span, t)
+    if (failed) return false
     try {
       if (!renderer) renderer = createRenderer()
       const { canvas, gl, draw } = renderer
-      const dpr = Math.min(D, 1150 / Math.max(H, W))
+      const dpr = Math.min(D, 1330 / Math.max(H, W))
       const width = Math.round(W * dpr),
         height = Math.round(H * dpr)
       if (canvas.width !== width || canvas.height !== height) {
@@ -230,26 +323,9 @@ const spatial = (() => {
       gl.viewport(0, 0, width, height)
       gl.clearColor(0, 0, 0, 0)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-      const focal = Math.max(H, W) * 0.87
-      const fy = (2 * focal) / H
-      const size = Math.min(H * 0.48, W * 0.98) * pose.scale * (1 - away * 0.35)
-      const depth = (focal * 1.52) / size
-      const yaw = reading ? signed(reading.yaw - zero.yaw) : 0
-      const pitch = reading ? reading.pitch - zero.pitch : 0
-      const roll = reading ? signed(reading.roll - zero.roll) : 0
-      // Orientation only: limit drift and orbit the chosen point, without claiming positional tracking.
-      const lookX = clampTo(yaw, 1.1),
-        lookY = clampTo(pitch, 0.86)
-      const follow = holding && handPoint ? 0 : 1
-      const baseX = (pose.x - 0.5) * W + lookX * W * 0.135 * follow
-      const baseY =
-        (0.5 - pose.y + away * 0.055) * H - (lookY * H * 0.04 + Math.max(0, -lookY) * H * 0.18) * follow
-      const projection = [(fy * H) / W, 0, 0, 0, 0, fy, 0, 0, 0, 0, -1.001, -1, 0, 0, -0.06, 0]
-      const view = mul(turn(roll, 0, 1), move((baseX * depth) / focal, (baseY * depth) / focal, -depth))
-      const orbit = mul(turn(0.24 - lookY * 0.73, 1, 2), turn(spin + lookX * 1.5, 2, 0))
-      draw(mul(projection, mul(view, orbit)), t, focal * dpr, ease(progress))
+      draw(tree, t, focal * dpr, ease(progress))
       ctx.save()
-      ctx.globalAlpha *= ease(progress * 4)
+      ctx.globalAlpha *= ease(progress * 4) * (1 - away * 0.3)
       ctx.drawImage(canvas, 0, 0, W, H)
       ctx.restore()
       return true
@@ -259,5 +335,5 @@ const spatial = (() => {
       return false
     }
   }
-  return { drawView, reset, start, stop, ready, createRenderer, mul, move }
+  return { drawView, reset, start, stop, ready, createRenderer, mul, move, turn, scale, observe }
 })()

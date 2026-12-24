@@ -1053,7 +1053,7 @@ dialog .kicker {
 }
 #motion,
 #recenter,
-#xrControls button,
+#xrControls > button,
 #xrHint {
   position: absolute;
   z-index: 8;
@@ -1128,7 +1128,7 @@ dialog .kicker {
   color: white;
   background: transparent;
 }
-#xrControls button {
+#xrControls > button {
   pointer-events: auto;
 }
 #xrExit {
@@ -1148,4 +1148,212 @@ dialog .kicker {
   left: 50%;
   bottom: max(17%, calc(var(--safe) + 64px));
   transform: translateX(-50%);
+}
+
+/* Overlays on the live camera */
+.live #guide {
+  top: 36%;
+  color: #2d244f;
+  text-shadow: 0 1px 6px white;
+}
+.live #guide h2 {
+  font-size: clamp(24px, 3.5vh, 32px);
+  margin-bottom: 18px;
+}
+.live #guide svg {
+  display: inline-block;
+  font-size: 39px;
+}
+.live #guide span {
+  color: #fff;
+  text-shadow: none;
+  background: #372553bd;
+  font-size: 13px;
+}
+#spatialTools,
+#distance,
+#xrSize {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+#spatialTools {
+  bottom: max(14%, calc(var(--safe) + 76px));
+}
+#spatialTools button,
+#distance,
+#xrSize {
+  position: static;
+  transform: none;
+  border: 1px solid #ffe3f277;
+  border-radius: 28px;
+  padding: 10px 14px;
+  color: #fff;
+  font-size: 13px;
+  background: #1a1735b8;
+  backdrop-filter: blur(10px);
+}
+#spatialTools #motion,
+#spatialTools #recenter {
+  transform: none;
+}
+#distance,
+#xrSize {
+  position: absolute;
+  transform: translateX(-50%);
+  bottom: max(21%, calc(var(--safe) + 128px));
+  padding: 7px 15px;
+  pointer-events: auto;
+}
+#distance input,
+#xrSize input {
+  width: min(40vw, 185px);
+  accent-color: #ffc7de;
+  touch-action: none;
+}
+.live:is([data-stage='fan'], [data-stage='open']) #spatialTools {
+  top: calc(var(--top) + 53px);
+  bottom: auto;
+  left: auto;
+  right: 15px;
+  transform: none;
+  flex-direction: column;
+}
+.live:is([data-stage='fan'], [data-stage='open']) #spatialTools button {
+  padding: 7px 11px;
+  font-size: 12px;
+}
+.live:is([data-stage='fan'], [data-stage='open']) #message {
+  top: max(calc(var(--top) + 104px), 18%);
+  pointer-events: none;
+}
+.live #message small {
+  line-height: 1.8;
+}
+.live #message strong {
+  font-size: clamp(24px, 3.5vh, 32px);
+}
+.live #message .kicker {
+  display: none;
+}
+.live #foreground {
+  z-index: 6;
+  opacity: 1;
+}
+.live #pointer {
+  z-index: 7;
+}
+:is(.live, #xrControls) :is(#cards, #book) {
+  transform-style: preserve-3d;
+  perspective: none;
+  margin: auto;
+  width: min(100vw, 81dvh);
+  height: auto;
+  aspect-ratio: 1/0.68;
+  will-change: transform;
+}
+:is(.live, #xrControls) #book {
+  aspect-ratio: 1/1.05;
+}
+:is(.live, #xrControls) #book canvas {
+  width: 100%;
+  margin: 0;
+  filter: drop-shadow(0 4px 2px #40194c44) drop-shadow(0 14px 15px #240d3640);
+}
+:is(.live, #xrControls) .card {
+  transform-style: preserve-3d;
+  translate: 0 0 calc((var(--layer) - 5) * var(--depth));
+  transition:
+    translate 0.36s,
+    top 0.36s;
+}
+:is(.live, #xrControls) .card[aria-pressed='true'] {
+  top: 22%;
+  translate: 0 0 calc(3 * var(--depth));
+}
+:is(.live, #xrControls) .card span {
+  filter: drop-shadow(0 2px #ffeee8) drop-shadow(0 4px #825475) drop-shadow(0 10px 7px #180e285c);
+}
+@media (max-height: 610px) {
+  #spatialTools {
+    bottom: var(--safe);
+    left: 10px;
+    transform: none;
+  }
+  #spatialTools button,
+  #spatialTools #motion,
+  #spatialTools #recenter {
+    font-size: 12px;
+    padding: 7px;
+  }
+  #distance {
+    bottom: var(--safe);
+    left: auto;
+    right: 12px;
+    transform: none;
+  }
+  #depth {
+    max-width: 85px;
+  }
+  #summon {
+    bottom: calc(var(--safe) + 53px);
+    padding: 8px 17px;
+  }
+  .live:is([data-stage='fan'], [data-stage='open']) #message {
+    top: calc(var(--top) + 47px);
+    font-size: 16px;
+  }
+  .live #message small {
+    font-size: 12px;
+  }
+}
+#xrControls {
+  z-index: 20;
+  touch-action: none;
+}
+#xrControls #xrHint {
+  top: calc(var(--top) + 58px);
+  bottom: auto;
+  font-size: 13px;
+}
+#xrControls #xrBack {
+  top: var(--top);
+  left: 16px;
+}
+#xrControls #xrDraw {
+  left: 50%;
+  bottom: max(14%, calc(var(--safe) + 62px));
+  transform: translateX(-50%);
+  background: #413354de;
+}
+#xrControls #xrPlace {
+  bottom: max(5%, var(--safe));
+}
+#xrControls #replay,
+#xrControls #finish span {
+  display: none;
+}
+#xrControls #xrSize {
+  bottom: max(21%, calc(var(--safe) + 120px));
+}
+#xrControls button,
+#xrControls dialog {
+  pointer-events: auto;
+}
+#xrControls #shuffle {
+  position: absolute;
+}
+
+:is(.live, #xrControls) #book canvas.relief {
+  position: absolute;
+  inset: 0;
+  translate: 0 0 calc(1.2 * var(--depth));
+  filter: drop-shadow(0 3px 3px #25143c30);
+  animation: none;
 }

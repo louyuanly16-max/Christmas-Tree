@@ -86,6 +86,7 @@ let pack = [],
   bookYaw = 0,
   turnTarget = 0
 let sheetContext,
+  popContext,
   lastStamp = null
 function deal() {
   picked = -1
@@ -135,7 +136,7 @@ function lift(i, from) {
   const card = stamps[active.theme].cloneNode()
   card.id = 'chosen'
   card.alt = themes[active.theme][0] + '贺卡'
-  world.append(card)
+  ;(xrActive ? $('xrControls') : world).append(card)
   $('message').innerHTML = ''
   $('shuffle').hidden = true
   musicBox.chime(19)
@@ -147,8 +148,9 @@ function flyCard() {
   if (!node) return
   if (handPoint && drawTime < 0.32) lastStamp = { ...handPoint }
   const f = ease((drawTime - 0.14) / 0.64)
-  const x = lastStamp.x * (1 - f) + W * 0.5 * f,
-    y = lastStamp.y * (1 - f) + H * 0.466 * f
+  const space = stream || xrActive
+  const x = lastStamp.x * (1 - f) + (space ? floating.x : W * 0.5) * f,
+    y = lastStamp.y * (1 - f) + (space ? floating.y : H * 0.466) * f
   node.style.left = x + 'px'
   node.style.top = y + 'px'
   node.style.transform =
@@ -175,14 +177,30 @@ function reveal() {
   book.replaceChildren(sheet)
   sheetContext = sheet.getContext('2d')
   sheetContext.setTransform(1.1, 0, 0, 1.1, 0, 0)
+  popContext = null
   bookYaw = turnTarget = 0
   book.hidden = false
   drawBook()
 }
 function drawBook() {
-  bookYaw += (turnTarget - bookYaw) * 0.14
+  bookYaw += (turnTarget + (stream || xrActive ? floating.turn : 0) - bookYaw) * 0.14
+  const layered = stream || xrActive
+  if (layered && !popContext) {
+    const relief = document.createElement('canvas')
+    relief.width = 800
+    relief.height = 840
+    relief.className = 'relief'
+    relief.setAttribute('aria-hidden', 'true')
+    book.append(relief)
+    popContext = relief.getContext('2d')
+    popContext.setTransform(0.8, 0, 0, 0.8, 0, 0)
+  }
+  if (popContext) {
+    popContext.canvas.hidden = !layered
+    popContext.clearRect(0, 0, 1000, 1050)
+  }
   sheetContext.clearRect(0, 0, 1000, 1050)
-  recordBook.draw(sheetContext, openTime, active, bookYaw)
+  recordBook.draw(sheetContext, openTime, active, bookYaw, layered ? popContext : null)
 }
 async function postcard(item) {
   const cv = document.createElement('canvas')
@@ -213,8 +231,7 @@ async function postcard(item) {
   c.save()
   c.translate(540, 1425)
   c.rotate(0.08)
-  if (location.protocol !== 'file:' || window.embedded)
-    c.drawImage(stamps[item.theme], -61, -84, 122, 168)
+  if (location.protocol !== 'file:' || window.embedded) c.drawImage(stamps[item.theme], -61, -84, 122, 168)
   else {
     c.font = '72px Georgia'
     c.fillText('✦', 0, 17)

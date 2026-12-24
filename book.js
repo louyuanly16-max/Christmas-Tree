@@ -396,7 +396,7 @@ const recordBook = (() => {
         0.9,
       )
   }
-  function landscape(theme, t) {
+  function landscape(theme, t, popup) {
     const [, tint, ink] = themes[theme]
     poly(
       [
@@ -444,6 +444,7 @@ const recordBook = (() => {
       oval(500 + 361 * cos(a), 496 + 88 * sin(a), 5 + 3 * sin(i + t), 2.8, '#958fce88')
     }
     if (!fold) return
+    if (popup) c = popup
     if (theme !== 3)
       for (const [x, y, k] of [
         [217, 470, 0.88],
@@ -1159,26 +1160,31 @@ const recordBook = (() => {
     rows.forEach((r, j) => label(r, 0, 256 + j * 35 - (rows.length - 2) * 16, c.font, ink))
     c.restore()
   }
-  function draw(context, t, item, yaw = 0) {
-    c = context
+  function draw(context, t, item, yaw = 0, popup = null) {
     angle = yaw
-    c.save()
-    c.lineJoin = c.lineCap = 'round'
     const opening = ease((t - 0.33) / 1.08)
     fold = ease((t - 1.01) / 0.91)
     const sheet = ease((t - 1.27) / 0.82)
-    // Small viewing parallax while keeping the caption legible.
-    c.translate(500, 510)
-    c.transform(1, yaw * 0.13, -yaw * 0.12, 1, 0, 0)
-    c.translate(-500, -510)
+    // Separate planes only during live viewing. Export remains a single complete canvas.
+    for (const layer of popup ? [context, popup] : [context]) {
+      layer.save()
+      layer.lineJoin = layer.lineCap = 'round'
+      layer.translate(500, 510)
+      layer.transform(1, yaw * 0.13, -yaw * 0.12, 1, 0, 0)
+      layer.translate(-500, -510)
+    }
+    c = context
     if (sheet > 0) page(wishes[item.id], sheet, themes[item.theme][2])
     if (opening > 0.353) lid(opening, t, item.theme)
     if (item.theme === 4) {
       deck(t * 0.235 + angle, t)
+      if (popup) c = popup
       if (fold > 0) village(t)
-    } else landscape(item.theme, t)
+    } else landscape(item.theme, t, popup)
+    c = context
     if (opening <= 0.353) lid(opening, t, item.theme)
     c.restore()
+    popup?.restore()
   }
   return { draw }
 })()

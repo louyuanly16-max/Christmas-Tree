@@ -215,14 +215,14 @@ function openingSky(t, strength = 1) {
 function cardSky(t, fade) {
   // Clear only the virtual tree and sleigh. The camera is a separate layer.
   ctx.save()
-  if (fade < 1) {
+  if (fade < 1 && !stream) {
     ctx.globalCompositeOperation = 'destination-out'
     ctx.globalAlpha = fade
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 0, W, H)
     ctx.globalCompositeOperation = 'source-over'
   }
-  const light = fade * (stage === 'open' ? 0.72 : 1)
+  const light = fade * (stage === 'open' ? 0.72 : 1) * (stream ? 0.29 : 1)
   openingSky(t, light * 0.89)
   ctx.globalCompositeOperation = 'lighter'
   ctx.globalAlpha = 0.42 * light
@@ -233,8 +233,8 @@ function cardSky(t, fade) {
   // A gently inclined orbit frames the cards, leaving the centre clear.
   ctx.save()
   ctx.globalCompositeOperation = 'lighter'
-  const width = Math.min(W * 0.48, H * 0.43)
-  ctx.translate(W * 0.5, H * 0.528)
+  const width = stream ? floating.width * 0.52 : Math.min(W * 0.48, H * 0.43)
+  ctx.translate(stream ? floating.x : W * 0.5, stream ? floating.y : H * 0.528)
   ctx.rotate(-0.18)
   for (let i = 0; i < 1050 * quality; i++) {
     const [u, phase, size, seed] = dustField[i]
@@ -254,34 +254,78 @@ function cardSky(t, fade) {
   ctx.restore()
 }
 function paintSnow() {
-  const g = snow.createLinearGradient(0, 0, W * 0.32, H)
-  g.addColorStop(0, '#c6c9faef')
-  g.addColorStop(0.54, '#fff6fff6')
-  g.addColorStop(1, '#abe2e8dc')
+  snow.clearRect(0, 0, W, H)
+  const g = snow.createLinearGradient(0, 0, W * 0.42, H)
+  for (const [u, col] of [
+    [0, '#8298c5'],
+    [0.3, '#cfdef8'],
+    [0.55, '#f7f6ff'],
+    [0.83, '#c3e9f1'],
+    [1, '#86a6d3'],
+  ])
+    g.addColorStop(u, col)
   snow.fillStyle = g
   snow.fillRect(0, 0, W, H)
-  for (let i = 0; i < 340; i++) {
-    let r = random() * 130,
+  for (let i = 0; i < 440; i++) {
+    const r = 20 + random() * 130,
       x = random() * W,
       y = random() * H
-    snow.globalAlpha = random() * 0.5
-    snow.drawImage(white, x - r, y - r, r * 2, r * 2)
+    snow.globalAlpha = random() * 0.55
+    snow.drawImage([white, white, white, ice, violet][i % 5], x - r, y - r, r * 2, r * 2)
   }
-  for (let i = 0; i < (W * H) / 32; i++) {
-    snow.globalAlpha = random() * 0.58
-    circle(random() * W, random() * H, 0.3 + random() ** 5 * 2.6, i % 4 ? 'white' : '#91b2d3', snow)
+  // Frost crystals, with branching arms in two planes.
+  for (let i = 0; i < (W * H) / 3350; i++) {
+    snow.save()
+    snow.translate(random() * W, random() * H)
+    snow.rotate(random() * PI)
+    const r = 4 + random() ** 3 * 39
+    snow.globalAlpha = 0.24 + random() * 0.58
+    snow.strokeStyle = i % 5 ? '#ffffff' : '#99bad9'
+    snow.lineWidth = 0.55 + r * 0.033
+    snow.lineCap = 'round'
+    snow.beginPath()
+    for (let j = 0; j < 6; j++) {
+      snow.rotate(PI / 3)
+      snow.moveTo(0, 0)
+      snow.lineTo(0, r)
+      for (const f of [0.32, 0.64])
+        for (const sign of [-1, 1]) {
+          snow.moveTo(0, r * f)
+          snow.lineTo(sign * r * 0.18, r * (f + 0.2))
+        }
+    }
+    snow.stroke()
+    snow.restore()
+  }
+  for (let i = 0; i < (W * H) / 18; i++) {
+    snow.globalAlpha = random() * 0.75
+    circle(random() * W, random() * H, 0.25 + random() ** 6 * 2.6, i % 6 ? '#ffffff' : '#729acb', snow)
   }
   snow.globalAlpha = 1
 }
 function erase(x, y, r) {
+  // Push granules into the rim; source-atop never repaints previously cleared glass.
+  snow.save()
+  snow.globalCompositeOperation = 'source-atop'
+  for (let j = 0; j < 34; j++) {
+    const a = random() * tau,
+      d = r * (0.88 + random() * 0.15)
+    circle(x + d * cos(a), y + d * sin(a), random() * 3 + 0.7, j % 4 ? '#ffffffda' : '#85a9d676', snow)
+  }
   snow.globalCompositeOperation = 'destination-out'
   const g = snow.createRadialGradient(x, y, 0, x, y, r)
   g.addColorStop(0, 'black')
-  g.addColorStop(0.73, 'black')
+  g.addColorStop(0.84, 'black')
+  g.addColorStop(0.93, '#0007')
   g.addColorStop(1, 'transparent')
   snow.fillStyle = g
   snow.fillRect(x - r, y - r, 2 * r, 2 * r)
-  snow.globalCompositeOperation = 'source-over'
+  for (let j = 0; j < 23; j++) {
+    const a = random() * tau,
+      d = r * (0.84 + random() * 0.11)
+    circle(x + d * cos(a), y + d * sin(a), random() * 3 + 0.6, '#000b', snow)
+  }
+  snow.restore()
 }
 function burst(x, y, n, force, party = false) {
   for (let i = 0; i < n; i++) {
@@ -303,7 +347,7 @@ function weather(t, dt) {
   for (const [u, v, r, a] of flakes) {
     let x = ((u * W + sin(t * 0.65 + a) * 18 + t * (3 + r * 6)) % (W + 40)) - 20,
       y = ((v * H + t * (6 + r * 22)) % (H + 30)) - 15
-    ctx.globalAlpha = 0.58 + 0.32 * sin(a + t)
+    ctx.globalAlpha = (0.58 + 0.32 * sin(a + t)) * (stream && stage !== 'wipe' ? 0.62 : 1)
     if (r > 0.94) halo(x, y, 12, 12, white)
     else if (r > 0.9) spark(x, y, 4.8, 'white')
     else circle(x, y, r * 1.89 + 0.46, 'white')

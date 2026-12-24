@@ -1,6 +1,8 @@
 // Track in the same cropped, mirrored image shown by object-fit:cover.
 const fg = $('foreground'),
   mask = fg.getContext('2d')
+let quickHands = false,
+  handJob = 0
 let samples = [],
   pinchStart = 0,
   armed = false,
@@ -14,15 +16,19 @@ function handStatus(tracked = false) {
         ? '已识别'
         : '等待手掌'
       : loadingHands
-        ? '加载中'
-        : '开启手势'
+        ? '挥手 · ' + handLoader.label
+        : quickHands
+          ? '挥手 · 重试'
+          : '开启手势'
   if ($('handStatus').textContent !== label) $('handStatus').textContent = label
   $('gesture').classList.toggle('tracked', tracked)
 }
 let anchor = { x: 0.5, y: 0.681, scale: 1 },
   pose = { ...anchor },
+  palmMode = false,
   holding = false
 function resetHand() {
+  flow.reset()
   handPoint = null
   hover = -1
   pinchStart = 0
@@ -37,49 +43,66 @@ function resetHand() {
 function enterPalmView() {
   holding = true
   spatial.ready()
-  $('recenter').hidden = front || !stream
+  $('recenter').hidden = !stream
   $('summon').hidden = false
   palmGuide()
 }
 function palmGuide() {
   if (!holding) return
   $('palmHint').hidden = false
-  $('palmHint').textContent =
-    !front && stream
-      ? handOn
-        ? '转动手机或拖动看树 · 张掌托树 · 捏合召唤'
-        : '转动手机或拖动看树 · 轻点放置'
-      : handOn
-        ? '摊开手掌托住树 · 捏合拇指和食指召唤小鹿'
-        : '轻点放置圣诞树 · 左右滑动旋转'
+  $('palm').hidden = !handOn
+  $('distance').hidden = palmMode
+  $('palm').textContent = palmMode ? '放回地面' : '掌上托树'
+  $('palmHint').textContent = palmMode
+    ? '摊开手掌托住树 · 捏合召唤小鹿'
+    : '点按树脚位置 · 滑动旋转' + (handOn ? ' · 捏合召唤' : quickHands ? ' · 挥手召唤' : '')
+}
+function placeTree(x = 0.5, y = 0.681) {
+  spatial.reset()
+  palmMode = false
+  anchor = { x, y, scale: Number($('depth').value) / 100 }
+  palmGuide()
+}
+$('depth').oninput = () => {
+  anchor.scale = Number($('depth').value) / 100
+}
+$('palm').onclick = () => {
+  if (palmMode) placeTree()
+  else {
+    spatial.reset()
+    palmMode = true
+    palmGuide()
+  }
 }
 function bringSleigh() {
   if (!holding) return
+  if (palmMode) placeTree()
   holding = false
   $('motion').hidden = $('recenter').hidden = true
+  $('distance').hidden = $('palm').hidden = true
   $('summon').hidden = $('palmHint').hidden = true
   musicBox.bell()
-  anchor = { x: 0.5, y: 0.681, scale: 1 }
   resetHand()
 }
 $('summon').onclick = bringSleigh
 $('recenter').onclick = () => {
-  spatial.reset()
   spin = 0
-  anchor = { x: 0.5, y: 0.681, scale: 1 }
+  placeTree()
+  pose = { ...anchor }
 }
 function drawTrackedTree(dt, away) {
   const f = 1 - Math.exp(-dt * 10)
   for (let key of ['x', 'y', 'scale']) pose[key] += (anchor[key] - pose[key]) * f
   const progress =
     stage === 'wipe'
-      ? 0.76 + 0.15 * clamp(cleared / (coverage.length * 0.7))
+      ? 0.76 + 0.15 * clamp(cleared / (coverage.length * wipeTarget))
       : 0.91 + 0.09 * ease(elapsed / 2.2)
   if (stream && spatial.drawView(clock, progress, away)) return
   const baseY = 0.681 * H
   ctx.save()
   ctx.translate(pose.x * W, pose.y * H)
-  ctx.scale(pose.scale, pose.scale)
+  const k = pose.scale * (stream ? 0.66 : 1)
+  ctx.scale(k, k)
   if (stream) {
     const w = Math.min(W * 0.42, H * 0.21)
     halo(0, 0, w * 1.6, w * 0.24, dark)
@@ -112,70 +135,67 @@ function localFile(name, type) {
   handFiles.set(name, url)
   return url
 }
+function stopHands() {
+  handJob++
+  handLoader.cancel()
+  quickHands = loadingHands = handOn = false
+  $('gesture').classList.remove('loading')
+  setHandUI()
+}
 async function enableHand() {
   if (loadingHands) return
-  if (location.protocol === 'file:' && !window.embedded) {
-    handStatus()
-    notify('请用 Chrome 打开独立版 winter-post.html 启用手势', 6000)
-    return
-  }
+  const job = ++handJob
+  quickHands = true
   try {
     if (!handModel) {
       loadingHands = true
-      handStatus()
       $('gesture').classList.add('loading')
-      notify('正在准备手势识别，可先用触屏或鼠标', 5500)
-      const { HandLandmarker } = await import(localFile('vision_bundle.mjs', 'text/javascript'))
-      const model = localFile('hand_landmarker.task', 'application/octet-stream')
-      const data = await fetch(model)
-      if (!data.ok) throw Error('Model unavailable')
-      handModel = await HandLandmarker.createFromOptions(
-        {
-          wasmLoaderPath: localFile('vision_wasm_internal.js', 'text/javascript'),
-          wasmBinaryPath: localFile('vision_wasm_internal.wasm', 'application/wasm'),
-        },
-        {
-          baseOptions: { modelAssetBuffer: new Uint8Array(await data.arrayBuffer()) },
-          numHands: 1,
-          minHandDetectionConfidence: 0.42,
-          minHandPresenceConfidence: 0.42,
-          minTrackingConfidence: 0.42,
-          runningMode: 'VIDEO',
-        },
-      )
-    }
-    if (stream) {
-      handOn = true
+      const task = handLoader.start()
       setHandUI()
-      notify('手势已开启 · 请让镜头看到完整手掌')
+      const detector = await task
+      if (job !== handJob) {
+        detector.close()
+        return
+      }
+      handModel = detector
     }
+    handOn = true
+    quickHands = false
+    if (stream) notify('指尖识别已就绪 · 让镜头看到完整手掌')
   } catch (error) {
+    if (job !== handJob) return
     console.warn('Hand tracking unavailable', error)
-    if (stream) notify('手势加载失败 · 点顶部重试，或用 Chrome 打开独立版', 5500)
+    if (stream) notify('可继续挥手或触屏 · 点顶部重试指尖识别', 4200)
   } finally {
-    loadingHands = false
-    if (stream) handStatus()
-    $('gesture').classList.remove('loading')
+    if (job === handJob) {
+      loadingHands = false
+      $('gesture').classList.remove('loading')
+      setHandUI()
+    }
   }
 }
 function setHandUI() {
-  $('gesture').classList.toggle('active', handOn)
-  $('gesture').setAttribute('aria-pressed', String(handOn))
-  $('gesture').setAttribute('aria-label', handOn ? '关闭隔空手势' : '开启隔空手势')
+  $('gesture').classList.toggle('active', handOn || quickHands)
+  $('gesture').setAttribute('aria-pressed', String(handOn || quickHands))
+  $('gesture').setAttribute(
+    'aria-label',
+    handOn || loadingHands ? '关闭隔空手势' : quickHands ? '重试指尖识别' : '开启隔空手势',
+  )
   $('guide').querySelector('span').textContent = handOn
     ? '挥动手掌，或在屏幕上来回滑动'
-    : '在屏幕上来回滑动，拂去积雪'
+    : quickHands
+      ? '稳住手机，挥手或滑动屏幕擦雪'
+      : '在屏幕上来回滑动，拂去积雪'
   resetHand()
   handStatus()
+  if (!handOn && palmMode) placeTree()
   cardGuide()
   palmGuide()
 }
 $('gesture').onclick = () => {
   if (!stream) return useCamera()
-  if (loadingHands) return notify('手势识别准备中')
-  if (!handOn) return enableHand()
-  handOn = false
-  setHandUI()
+  if (!loadingHands && !handOn) return enableHand()
+  stopHands()
   notify('已关闭隔空手势')
 }
 // Composite narrow strips of the live frame over the virtual object. The mask
@@ -232,7 +252,7 @@ function gestureFrame(pts, now, vw, vh) {
     resetHand()
     return
   }
-  if (stage !== 'open') occlude(pts, span, vw, vh)
+  occlude(pts, span, vw, vh)
   const prev = handPoint
   if (!prev) handStatus(true)
   handPoint = prev ? { x: prev.x * 0.26 + p.x * 0.74, y: prev.y * 0.26 + p.y * 0.74 } : p
@@ -256,7 +276,7 @@ function gestureFrame(pts, now, vw, vh) {
     }
   } else if (pinch > 0.42) pinchStart = 0
   if (holding) {
-    if (open && pinch > 0.46) {
+    if (palmMode && open && pinch > 0.46) {
       const scale = Math.max(0.42, Math.min(1.05, (span * 2.38) / Math.min(H * 0.53, W * 1.09)))
       const topMargin = H * 0.13 + scale * Math.min(H * 0.53, W * 1.09)
       anchor = {
@@ -293,11 +313,7 @@ function gestureFrame(pts, now, vw, vh) {
     } else if (pointing || pinch < 0.45 || closing) {
       if (pointing && pinch > 0.45) lastPointAt = now
       samples = []
-      const bounds = cards.getBoundingClientRect()
-      const u = (handPoint.x - bounds.left) / bounds.width
-      let i = Math.max(0, Math.min(5, Math.round((u - 0.5) / 0.124 + 2.5)))
-      if (hover >= 0 && Math.abs(u - (0.5 + (hover - 2.5) * 0.124)) < 0.084) i = hover
-      if (u < 0.015 || u > 0.985 || handPoint.y < 0.255 * H || handPoint.y > 0.78 * H) i = -1
+      let i = cardUnder(handPoint, hover)
       if ((pinch < 0.45 || closing) && hover >= 0) i = hover
       if (i !== hover) {
         hover = i
@@ -336,6 +352,7 @@ function trackHand(now) {
   try {
     const points = handModel.detectForVideo(capture.image, now).landmarks[0]
     if (!points) {
+      if (!handPoint) return
       if (!noHandSince) noHandSince = now
       if (now - noHandSince < 210) return
       if (hover >= 0 && !drawing) {
@@ -355,6 +372,7 @@ function trackHand(now) {
     gestureFrame(pts, now, vw, vh)
   } catch (err) {
     console.warn('Gesture paused', err)
+    quickHands = true
     handOn = false
     const failed = handModel
     handModel = null
@@ -364,6 +382,6 @@ function trackHand(now) {
       console.warn('Could not close hand detector', closeError)
     }
     setHandUI()
-    notify('手势已暂停 · 点顶部「开启手势」重新加载')
+    notify('已切换到挥手 · 点顶部重试指尖识别')
   }
 }
