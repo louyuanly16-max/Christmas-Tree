@@ -3,51 +3,63 @@ const handParts = {
     "parts": [
       [
         "b95ac0126bf19cb4ab29.bin",
-        524288
+        524288,
+        "b95ac0126bf19cb4ab298c8e5109aa990bbcd689be3591476bdff4af9a3d8e9b"
       ],
       [
         "b12dbb80c9c865ba5057.bin",
-        524288
+        524288,
+        "b12dbb80c9c865ba5057ee7b1fb593a07daaf533dc13766ad12fe6f973a14fd3"
       ],
       [
         "12fdba7ea53b9f51ea81.bin",
-        524288
+        524288,
+        "12fdba7ea53b9f51ea81321e4573da01f31d921f065c6310bf16ad0d732974d1"
       ],
       [
         "c4adf24eef4d649f272f.bin",
-        524288
+        524288,
+        "c4adf24eef4d649f272fe7ab4890694b759513d754768c41b3fe00b2e62aa0a7"
       ],
       [
         "8047aa58a58ca9764983.bin",
-        524288
+        524288,
+        "8047aa58a58ca976498372946620346aac5d814268d744cd9d03dca7b768a499"
       ],
       [
         "c0cfcdc067a74003f999.bin",
-        524288
+        524288,
+        "c0cfcdc067a74003f99964d9ebb71dad8428487e4c52dadb3d6e9e061be1c72b"
       ],
       [
         "9b5c787b96c707a7179a.bin",
-        524288
+        524288,
+        "9b5c787b96c707a7179ac5bb002ffbb590754d982996d950db48c0ba1e45698e"
       ],
       [
         "1011b43ba408e8836786.bin",
-        524288
+        524288,
+        "1011b43ba408e883678648339798387b2a4f6a8c7a7f3099f0211d658aacf39b"
       ],
       [
         "fc4b966ad310a43923a4.bin",
-        524288
+        524288,
+        "fc4b966ad310a43923a4da869da1d242309abbbbfcdee50ac6c4050a07b755eb"
       ],
       [
         "bee32988c2fcbee47fba.bin",
-        524288
+        524288,
+        "bee32988c2fcbee47fba3756594b2e2fdae27eedd88688fd37fccbd3765febfc"
       ],
       [
         "9140ff8511be7374ad9f.bin",
-        524288
+        524288,
+        "9140ff8511be7374ad9ff95fb33ea31740d6b40a788451960372e98d63cb7d41"
       ],
       [
         "ebb7d8e9276443fd0fbd.bin",
-        86631
+        86631,
+        "ebb7d8e9276443fd0fbd8920f7eccbc56cad70a16e5ff60c289c5c63afad40ea"
       ]
     ],
     "length": 7819105
@@ -56,35 +68,43 @@ const handParts = {
     "parts": [
       [
         "6ed268271f94e0ccb05a.bin",
-        524288
+        524288,
+        "6ed268271f94e0ccb05a34329d60abe4f74a38e37b8f97c69a6dd32c8da4f7ae"
       ],
       [
         "975159419980149b1586.bin",
-        524288
+        524288,
+        "975159419980149b158699df82ec520e7615ac41de1e110128a14bb6f957972d"
       ],
       [
         "086147c0ed89fe6fee45.bin",
-        524288
+        524288,
+        "086147c0ed89fe6fee4528f059d6db1785ae5b63508eeb480205760e12957bd6"
       ],
       [
         "8271269b2fc67e8166de.bin",
-        524288
+        524288,
+        "8271269b2fc67e8166deb494bc63d2eb0f8b40dcb0f382b08d6152c26a8a626c"
       ],
       [
         "af5b80e6ff61ed20ebad.bin",
-        524288
+        524288,
+        "af5b80e6ff61ed20ebad2ff52701f794ca4bfb664410fb54cb084cfb6a84e7c9"
       ],
       [
         "34ee93994bb63555e5dc.bin",
-        524288
+        524288,
+        "34ee93994bb63555e5dc8ba70f62602b0151573d9187f3bc97673e802994a38e"
       ],
       [
         "108ac43dceb459c3629f.bin",
-        524288
+        524288,
+        "108ac43dceb459c3629fdac26d6c7f58b5d97b3c2856b988b861a1f60d6be614"
       ],
       [
         "b02df5e89e4614838caa.bin",
-        517625
+        517625,
+        "b02df5e89e4614838caabee212c3a8645f30264df55df056ffa3ae87011799e7"
       ]
     ],
     "length": 14754812

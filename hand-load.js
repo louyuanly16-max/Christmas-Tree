@@ -8,20 +8,26 @@ const handLoader = (() => {
   const files = Object.keys(handParts)
   const canUnpack = typeof DecompressionStream === 'function' && !window.embedded
   const key = 'christmas-tree-hands-v1'
-  async function download(signal) {
+  async function download(signal, heartbeat) {
     let cache
     try {
       cache = await window.caches?.open(key)
     } catch {
       /* private mode */
     }
+    const mirror =
+      canUnpack && crypto.subtle && location.hostname === 'louyuanly16-max.github.io'
+        ? 'https://cdn.jsdelivr.net/gh/louyuanly16-max/Christmas-Tree@053a186/hands/parts/'
+        : null
+    let preferMirror = false
     const queue = files
       .flatMap((file, i) => {
         const info = handParts[file]
-        return (canUnpack ? info.parts : [[file, info.length]]).map(([name, length], order) => ({
+        return (canUnpack ? info.parts : [[file, info.length]]).map(([name, length, digest], order) => ({
           url: new URL('hands/' + (canUnpack ? 'parts/' : '') + name, location.href).href,
           file,
-          order,
+          name,
+          digest,
           length,
           received: 0,
           rank: order * 2 + i,
@@ -30,69 +36,123 @@ const handLoader = (() => {
       .sort((a, b) => a.rank - b.rank)
     const total = queue.reduce((n, item) => n + item.length, 0)
     function update(item, received) {
-      item.received = received
+      heartbeat()
+      item.received = Math.max(item.received, received)
       const value = Math.floor((98 * queue.reduce((n, part) => n + part.received, 0)) / total)
       if (value > percent) {
         percent = value
         if (stream && loadingHands) handStatus()
       }
     }
+    async function verified(bytes, item) {
+      if (bytes.byteLength !== item.length) throw Error('Invalid size')
+      if (item.digest && crypto.subtle) {
+        const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+        const id = Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('')
+        if (id !== item.digest) throw Error('Invalid model data')
+      }
+      return bytes
+    }
+    async function transfer(item, viaMirror, request, retry) {
+      const abort = new AbortController()
+      const cancel = () => abort.abort()
+      const source = viaMirror ? mirror + item.name : item.url
+      let timer
+      function bump() {
+        clearTimeout(timer)
+        timer = setTimeout(cancel, 65000)
+      }
+      request.addEventListener('abort', cancel)
+      try {
+        bump()
+        const res = await fetch(source, {
+          signal: abort.signal,
+          referrerPolicy: 'no-referrer',
+          credentials: 'omit',
+          cache: retry ? 'reload' : 'default',
+        })
+        if (!res.ok) throw Error('HTTP ' + res.status)
+        const reader = res.body?.getReader()
+        if (!reader) return verified(await res.arrayBuffer(), item)
+        const bytes = new Uint8Array(item.length)
+        let n = 0
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          bytes.set(value, n)
+          n += value.length
+          bump()
+          update(item, n)
+        }
+        if (n !== item.length) throw Error('Incomplete file')
+        return await verified(bytes.buffer, item)
+      } finally {
+        clearTimeout(timer)
+        request.removeEventListener('abort', cancel)
+      }
+    }
+    // Only binary chunks may come from the public mirror. Compare every byte stream
+    // to the local manifest before using or caching it. Never send camera data.
     async function fetchPart(item) {
-      const { url, length } = item
-      const cached = await cache?.match(url).catch(() => null)
+      const cached = await cache?.match(item.url).catch(() => null)
       if (cached) {
-        const bytes = await cached.arrayBuffer()
-        if (bytes.byteLength === length) return bytes
+        try {
+          return await verified(await cached.arrayBuffer(), item)
+        } catch {
+          await cache.delete(item.url).catch(() => {})
+        }
       }
       for (let attempt = 0; attempt < 3; attempt++) {
         if (signal.aborted) throw Error('Cancelled')
-        const abort = new AbortController()
-        let timer
-        const cancel = () => abort.abort()
-        const bump = () => {
-          clearTimeout(timer)
-          timer = setTimeout(cancel, 14000)
-        }
+        const request = new AbortController()
+        const cancel = () => request.abort()
         signal.addEventListener('abort', cancel)
+        let delay
         try {
-          bump()
-          const res = await fetch(url, { signal: abort.signal, cache: attempt ? 'reload' : 'default' })
-          if (!res.ok) throw Error('HTTP ' + res.status)
-          const reader = res.body?.getReader()
-          let bytes
-          if (reader) {
-            const array = new Uint8Array(length)
-            let n = 0
-            for (;;) {
-              const { done, value } = await reader.read()
-              if (done) break
-              array.set(value, n)
-              n += value.length
-              bump()
-              update(item, n)
-            }
-            if (n !== length) throw Error('Incomplete file')
-            bytes = array.buffer
-          } else bytes = await res.arrayBuffer()
-          if (bytes.byteLength !== length) throw Error('Invalid size')
-          if (canUnpack && crypto.subtle) {
-            const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
-            const id = Array.from(hash.slice(0, 10), (b) => b.toString(16).padStart(2, '0')).join('')
-            if (!url.endsWith('/' + id + '.bin')) throw Error('Invalid model data')
+          const first = preferMirror
+          const get = async (via) => {
+            const data = await transfer(item, via, request.signal, attempt > 0)
+            if (!request.signal.aborted) preferMirror = via
+            return data
           }
-          await cache?.put(url, new Response(bytes)).catch(() => {})
-          return bytes
-        } catch (e) {
-          if (attempt === 2 || signal.aborted) throw e
+          const primary = get(first)
+          let data
+          if (mirror && item.digest && Promise.any) {
+            const backup = new Promise((resolve, reject) => {
+              let started = false
+              const run = () => {
+                if (started || request.signal.aborted) return
+                started = true
+                get(!first).then(resolve, reject)
+              }
+              primary.catch((e) => {
+                if (request.signal.aborted) reject(e)
+                else run()
+              })
+              delay = setTimeout(
+                () => {
+                  if (item.received < item.length * 0.3) run()
+                },
+                first ? 18000 : 7000,
+              )
+            })
+            data = await Promise.any([primary, backup])
+          } else data = await primary
+          cancel()
+          await cache?.put(item.url, new Response(data)).catch(() => {})
+          return data
+        } catch (error) {
+          if (attempt === 2 || signal.aborted) throw error
         } finally {
-          clearTimeout(timer)
+          clearTimeout(delay)
           signal.removeEventListener('abort', cancel)
+          cancel()
         }
       }
     }
     let next = 0
     await Promise.all(
-      Array.from({ length: Math.min(5, queue.length) }, async () => {
+      Array.from({ length: Math.min(4, queue.length) }, async () => {
         while (next < queue.length) {
           const item = queue[next++]
           if (!memory.has(item.url)) memory.set(item.url, await fetchPart(item))
@@ -112,7 +172,7 @@ const handLoader = (() => {
       }),
     )
   }
-  async function build(signal) {
+  async function build(signal, heartbeat) {
     percent = 0
     initializing = false
     const bundle = localFile('vision_bundle.mjs', 'text/javascript')
@@ -125,7 +185,7 @@ const handLoader = (() => {
               fetch(localFile(file, 'application/octet-stream')).then((r) => r.arrayBuffer()),
             ),
           )
-        : download(signal),
+        : download(signal, heartbeat),
       fetch(loader, { signal }).then((r) => {
         if (!r.ok) throw Error('Loader unavailable')
         return r.blob()
@@ -157,14 +217,20 @@ const handLoader = (() => {
   function start() {
     if (pending) return pending
     const job = (controller = new AbortController())
-    let timeout
+    let timeout, expire
     const limit = new Promise((_, reject) => {
+      expire = reject
+    })
+    // A slow but advancing transfer should never be restarted from the beginning.
+    function heartbeat() {
+      clearTimeout(timeout)
       timeout = setTimeout(() => {
         job.abort()
-        reject(Error('Hand detection timeout'))
-      }, 180000)
-    })
-    const loading = build(job.signal).then((detector) => {
+        expire(Error('Hand detection timeout'))
+      }, 150000)
+    }
+    heartbeat()
+    const loading = build(job.signal, heartbeat).then((detector) => {
       if (job.signal.aborted) {
         detector.close()
         throw Error('Cancelled')

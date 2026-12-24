@@ -17,6 +17,6 @@ for name in ('hand_landmarker.task', 'vision_wasm_internal.wasm'):
         chunk = packed[start:start + step]
         key = hashlib.sha256(chunk).hexdigest()[:20] + '.bin'
         (parts / key).write_bytes(chunk)
-        urls.append([key, len(chunk)])
+        urls.append([key, len(chunk), hashlib.sha256(chunk).hexdigest()])
     manifest[name] = {'parts': urls, 'length': len(data)}
 (root / 'hands' / 'parts.js').write_text('const handParts = ' + json.dumps(manifest, indent=2) + '\n')
