@@ -6,6 +6,7 @@ const table = (() => {
   let detector,
     POS,
     enabled = false,
+    pending = null,
     lastFrame = -1,
     next = 0,
     seen = -Infinity,
@@ -18,6 +19,8 @@ const table = (() => {
     if (stage === 'open') cardInstructions()
   }
   function stop() {
+    pending = null
+    $('marker').removeAttribute('aria-busy')
     enabled = false
     lastFrame = -1
     next = 0
@@ -30,9 +33,13 @@ const table = (() => {
   }
   async function start() {
     if ((!holding && stage !== 'open') || front || !stream) return
+    const job = (pending = { stage, stream })
+    $('marker').setAttribute('aria-busy', 'true')
+    notify('正在加载桌面定位…', 3000)
     try {
       const lib = await import('./assets/aruco.mjs')
-      if ((!holding && stage !== 'open') || front || !stream) return
+      if (pending !== job || job.stage !== stage || job.stream !== stream || (!holding && stage !== 'open'))
+        return
       POS = lib.POS
       detector = new lib.AR.Detector()
       spatial.reset()
@@ -42,12 +49,24 @@ const table = (() => {
       $('marker').setAttribute('aria-pressed', 'true')
       $('motion').hidden = true
       status('将黑白定位图放平，对准完整方框')
+      $('toast').hidden = true
     } catch {
+      if (pending !== job) return
       stop()
       notify('定位组件未加载，仍可点按摆放')
+    } finally {
+      if (pending === job) {
+        pending = null
+        $('marker').removeAttribute('aria-busy')
+      }
     }
   }
   $('marker').onclick = () => {
+    if (pending) {
+      stop()
+      notify('已取消定位')
+      return
+    }
     if (enabled) {
       if (stage === 'open') {
         stop()
@@ -223,6 +242,9 @@ const table = (() => {
     stop,
     read,
     skirt,
+    get loading() {
+      return !!pending
+    },
     get active() {
       return enabled
     },

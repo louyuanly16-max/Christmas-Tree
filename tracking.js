@@ -136,7 +136,7 @@ const flow = (() => {
     } else if (stage === 'open') turnTarget = (p.x / W - 0.5) * 0.6
     else if (holding) {
       if (now - waveStart.time > 850) waveStart = wave
-      if (!table.active && Math.abs(waveStart.x - p.x) > W * 0.38) bringSleigh()
+      if (!table.active && !table.loading && Math.abs(waveStart.x - p.x) > W * 0.38) bringSleigh()
     }
   }
   function tick(now) {

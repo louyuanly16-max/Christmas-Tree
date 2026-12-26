@@ -1554,3 +1554,8 @@ dialog .kicker {
 #audioHint:empty {
   display: none;
 }
+
+#spatialTools #marker[aria-busy='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
