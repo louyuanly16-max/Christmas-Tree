@@ -14,7 +14,7 @@
     <meta property="og:image" content="https://louyuanly16-max.github.io/Christmas-Tree/assets/share.jpg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <link rel="stylesheet" href="style.css?v=6" />
+    <link rel="stylesheet" href="style.css?v=7" />
   </head>
   <body>
     <svg width="0" height="0" class="symbols" aria-hidden="true">
@@ -49,14 +49,15 @@
         <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v4h16v-4" /></symbol>
       </defs>
     </svg>
+    <audio id="carol" src="assets/bells.m4a" preload="auto" loop playsinline></audio>
     <main id="world" data-stage="home">
       <video id="camera" autoplay muted playsinline webkit-playsinline disablepictureinpicture disableremoteplayback x5-playsinline="true" x5-video-player-type="h5-page"></video>
       <div id="shade"></div>
       <canvas id="frost"></canvas>
       <canvas id="scene"></canvas>
       <header>
-        <button id="sound" class="round" aria-label="播放 Jingle Bells">
-          <svg><use href="#music" /></svg>
+        <button id="sound" class="round" aria-label="播放 Jingle Bells" aria-pressed="false">
+          <svg><use href="#music" /></svg><span id="audioHint">点按听音乐</span>
         </button>
         <div id="tools" hidden>
           <button id="gesture" class="round" aria-label="开启隔空手势" aria-pressed="false">
@@ -149,12 +150,12 @@
       <div id="detail"></div>
       <div id="choices"></div>
     </dialog>
-    <script src="sound.js?v=5"></script>
-    <script src="scene.js?v=6"></script>
+    <script src="sound.js?v=7"></script>
+    <script src="scene.js?v=7"></script>
     <script src="book.js?v=3"></script>
     <script src="cards.js?v=6"></script>
     <script src="assets/qrcode.js"></script>
-    <script src="main.js?v=6"></script>
+    <script src="main.js?v=7"></script>
     <script src="hands/parts.js?v=4"></script>
     <script src="hand-load.js?v=4"></script>
     <script src="tracking.js?v=6"></script>
@@ -162,10 +163,10 @@
     <script src="capture.js?v=3"></script>
     <script src="fir.js"></script>
     <script src="table.js?v=6"></script>
-    <script src="spatial.js?v=6"></script>
+    <script src="spatial.js?v=7"></script>
     <script src="diorama.js?v=6"></script>
     <script src="floating.js?v=5"></script>
-    <script src="placement.js?v=6"></script>
+    <script src="placement.js?v=7"></script>
     <script>
       resize()
       requestAnimationFrame(render)

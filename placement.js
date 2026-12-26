@@ -21,7 +21,7 @@
     .catch(() => {})
   async function launchXR() {
     if (launch.getAttribute('aria-busy') === 'true') return
-    musicBox.unlock()
+    musicBox.start()
     launch.setAttribute('aria-busy', 'true')
     let session,
       source,
@@ -70,13 +70,6 @@
       if (stage !== 'home') return exit()
       xrActive = true
       musicBox.start()
-      const audio = $('xrSound')
-      audio.textContent = musicBox.muted ? '开启音乐' : '关闭音乐'
-      audio.onclick = () => {
-        musicBox.unlock()
-        audio.textContent = musicBox.toggle() ? '开启音乐' : '关闭音乐'
-        $('sound').classList.toggle('off', musicBox.muted)
-      }
       hud.append(...elements)
       $('xrExit').onclick = exit
       hud.hidden = false
@@ -135,7 +128,7 @@
           span: Math.min(1.35, (Math.min(W, H * 0.81) * 0.83 * dist) / viewFocal),
           origin: [anchor[12], anchor[13], anchor[14]],
         }
-        musicBox.unlock()
+        musicBox.resume()
         fan()
       }
       function placeAt(result, dist) {
@@ -254,6 +247,7 @@
             ((rect.height * view.projectionMatrix[5]) / 2) * (anchor ? treeSize() : 1),
             1,
             !anchor,
+            !!anchor && !picking,
           )
           if (paper && view === first) {
             const adjust = move(...paper.origin.map((v, i) => anchor[12 + i] - v))

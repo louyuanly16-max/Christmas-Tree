@@ -92,20 +92,9 @@ $('about').onclick = () => {
     options,
   )
 }
-$('sound').onclick = () => {
-  musicBox.unlock()
-  if (!musicBox.playing && !musicBox.muted) {
-    musicBox.start()
-    $('sound').setAttribute('aria-label', '关闭音乐')
-    notify('正在播放 · Jingle Bells', 1600)
-    return
-  }
+$('sound').onclick = $('xrSound').onclick = () => {
   const off = musicBox.toggle()
-  if (!off) musicBox.start()
-  $('sound').classList.toggle('off', off)
-  $('sound').setAttribute('aria-label', off ? '开启音乐' : '关闭音乐')
-
-  notify(off ? '已静音' : '正在播放 · Jingle Bells', 1200)
+  if (!xrActive) notify(off ? '已静音' : '♪  Jingle Bells', 1500)
 }
 function setStage(next) {
   stage = next
@@ -168,7 +157,6 @@ function stopStream() {
 function home() {
   stopStream()
   musicBox.stop()
-  $('sound').setAttribute('aria-label', '播放 Jingle Bells')
   spin = 0
   bursts = []
   snow.clearRect(0, 0, W, H)
@@ -176,12 +164,10 @@ function home() {
   setStage('home')
 }
 function demo() {
-  musicBox.unlock()
   stopStream()
   beginWipe()
 }
 async function useCamera(user = !matchMedia('(pointer: coarse)').matches) {
-  musicBox.unlock()
   musicBox.start()
   const switching = !!stream
   const resume = !switching && stage !== 'home' && stage !== 'waiting'
@@ -249,6 +235,7 @@ async function useCamera(user = !matchMedia('(pointer: coarse)').matches) {
         notify('摄像头已断开，已切换至星空模式')
       }
     }
+    musicBox.resume()
     spatial.start()
     world.classList.add('live')
     if (holding || stage === 'fan' || stage === 'open') {
@@ -322,7 +309,6 @@ function beginWipe() {
   firstDraw = true
   musicBox.gentle(false)
   musicBox.start()
-  $('sound').setAttribute('aria-label', musicBox.muted ? '开启音乐' : '关闭音乐')
   setStage('wipe')
   paintSnow()
   frost.style.opacity = 1
@@ -537,8 +523,8 @@ function resize() {
 window.addEventListener('resize', resize)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) musicBox.pause()
-  else if (stage !== 'home' || musicBox.playing) {
-    musicBox.unlock()
+  else {
+    musicBox.resume()
     frameTime = 0
     audioTime = musicBox.time
     resetHand()

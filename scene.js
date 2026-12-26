@@ -342,6 +342,58 @@ function burst(x, y, n, force, party = false) {
     })
   }
 }
+// Share a small, softly lit ice crystal between the canvas and the 3D tree.
+const crystal = (() => {
+  const tile = document.createElement('canvas')
+  tile.width = tile.height = 128
+  const c = tile.getContext('2d')
+  c.translate(64, 64)
+  c.drawImage(white, -64, -64, 128, 128)
+  c.lineCap = 'round'
+  c.lineJoin = 'round'
+  c.lineWidth = 5
+  c.shadowColor = '#9ce5ff'
+  c.shadowBlur = 7
+  c.strokeStyle = '#f1fbff'
+  c.beginPath()
+  for (let i = 0; i < 6; i++) {
+    c.moveTo(0, 0)
+    c.lineTo(0, 53)
+    for (const side of [-1, 1]) {
+      c.moveTo(0, 29)
+      c.lineTo(side * 12, 41)
+      c.moveTo(0, 13)
+      c.lineTo(side * 10, 19)
+    }
+    c.rotate(PI / 3)
+  }
+  c.stroke()
+  return tile
+})()
+function snowfall(t) {
+  const strength = ease((elapsed - 0.12) / 1.5) * (1 - ease((elapsed - 10.1) / 1.4))
+  if (!strength) return
+  const scale = Math.min(1.4, Math.max(0.8, Math.min(W, H) / 400))
+  // Sparse, slow foreground crystals. Keep the brightest ones off the crown.
+  const count = Math.min(flakes.length, stream ? 14 : Math.round(25 * scale))
+  for (let i = 0; i < count; i++) {
+    const [u, v, r, a] = flakes[i]
+    const y = ((v * (H + 70) + t * (33 + 32 * r) * scale) % (H + 70)) - 35
+    const x = ((u * (W + 88) + t * 9 + sin(a + t * 0.83) * (13 + 15 * r)) % (W + 88)) - 44
+    const edge = ease(Math.abs(x / W - 0.5) * 3)
+    const size = (6.6 + 8 * r) * scale
+    ctx.globalAlpha =
+      strength * (0.49 + 0.31 * edge) * (0.82 + 0.18 * cos(a + t * 1.4)) * ease(y / 70) * ease((H - y) / 110)
+    if (i % 4 === 3) halo(x, y, size * 1.6, size * 1.6, white)
+    else {
+      ctx.save()
+      ctx.translate(x, y)
+      ctx.rotate(a + t * (0.3 + r * 0.55) * (i % 2 ? 1 : -1))
+      ctx.drawImage(crystal, -size, -size, size * 2, size * 2)
+      ctx.restore()
+    }
+  }
+}
 function weather(t, dt) {
   ctx.save()
   if (stage !== 'wipe') meteor(t)
@@ -353,6 +405,7 @@ function weather(t, dt) {
     else if (r > 0.9) spark(x, y, 4.8, 'white')
     else circle(x, y, r * 1.89 + 0.46, 'white')
   }
+  if (stage === 'show') snowfall(t)
   for (const b of bursts) {
     b.x += b.dx * dt
     b.y += b.dy * dt

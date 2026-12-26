@@ -59,6 +59,20 @@ const spatial = (() => {
     varying float light;
     void main(){
       vec3 p=position;
+      if(radius<0.){
+        // Snow drifts through the same volume as the branches. tint stores
+        // fall speed, phase and flake type for this section of the buffer.
+        float phase=mod(position.y-time*tint.x,2.12);
+        p.y=phase;
+        p.x+=.074*sin(tint.y+time*.92)+.09*(1.-phase);
+        p.z+=.058*cos(tint.y+time*.72);
+        gl_Position=mvp*vec4(p,1.);
+        gl_PointSize=clamp(-radius*focal/max(.1,gl_Position.w),2.,68.);
+        float a=tint.y+time*.47;
+        rgb=vec3(sin(a),cos(a),tint.z);
+        light=smoothstep(.0,.23,phase)*(1.-smoothstep(1.82,2.12,phase));
+        return;
+      }
       p.y *= grow;
       p.xz *= 0.28 + 0.72 * grow;
       gl_Position=mvp*vec4(p,1.);
@@ -72,6 +86,7 @@ const spatial = (() => {
       `
     precision mediump float;
     uniform float mode;
+    uniform sampler2D snowflake;
     varying vec3 rgb;
     varying float light;
     void main(){
@@ -80,6 +95,18 @@ const spatial = (() => {
         float d=length(gl_PointCoord-vec2(.5))*2.;
         float a=light*(1.-smoothstep(0.,.22,d)+.38*pow(max(0.,1.-d),2.8));
         gl_FragColor=vec4(rgb*a,a);
+      }else if(mode>2.5){
+        vec2 uv=gl_PointCoord-vec2(.5);
+        float a;
+        if(rgb.z>.5){
+          vec2 q=mat2(rgb.y,-rgb.x,rgb.x,rgb.y)*uv+vec2(.5);
+          a=texture2D(snowflake,clamp(q,0.,1.)).a*.86;
+        }else{
+          float d=length(uv);
+          a=.66*(1.-smoothstep(.04,.32,d))+.16*(1.-smoothstep(.05,.5,d));
+        }
+        a*=light;
+        gl_FragColor=vec4(vec3(.89,.96,1.)*a,a);
       }else{
         float a=rgb.r;
         gl_FragColor=vec4(vec3(.047,.042,.105)*a+vec3(1.,.62,.36)*rgb.g,a+rgb.g);
@@ -148,11 +175,34 @@ const spatial = (() => {
         disk(i + 1, 0.171),
       ])
         data.push(...p, 0.64, 1, 0.86, 0)
+    const snowStart = data.length / 7
+    const flakes = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, flakes)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, crystal)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    for (let i = 0; i < 126; i++) {
+      const angle = i * 2.4,
+        distance = 0.23 + 0.87 * Math.sqrt(random())
+      const crystalFlake = i % 7 === 0
+      data.push(
+        cos(angle) * distance,
+        random() * 2.12,
+        sin(angle) * distance,
+        0.13 + random() * 0.21,
+        random() * tau,
+        crystalFlake ? 1 : 0,
+        -(crystalFlake ? 0.061 + random() * 0.041 : 0.014 + random() * 0.026),
+      )
+    }
     const buf = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW)
-    function draw(mvp, t, height, progress, reticle = false) {
+    function draw(mvp, t, height, progress, reticle = false, falling = false) {
       gl.useProgram(program)
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, flakes)
       gl.bindBuffer(gl.ARRAY_BUFFER, buf)
       attributes.forEach((id, i) => {
         gl.enableVertexAttribArray(id)
@@ -165,7 +215,7 @@ const spatial = (() => {
       gl.enable(gl.DEPTH_TEST)
       if (reticle) {
         gl.uniform1f(mode, 0)
-        gl.drawArrays(gl.TRIANGLES, end, data.length / 7 - end)
+        gl.drawArrays(gl.TRIANGLES, end, snowStart - end)
         return
       }
       gl.enable(gl.BLEND)
@@ -185,6 +235,11 @@ const spatial = (() => {
       gl.depthMask(false)
       gl.uniform1f(mode, 1)
       gl.drawArrays(gl.POINTS, sparkle, end - sparkle)
+      if (falling) {
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+        gl.uniform1f(mode, 3)
+        gl.drawArrays(gl.POINTS, snowStart, data.length / 7 - snowStart)
+      }
       gl.depthMask(true)
       gl.disable(gl.BLEND)
     }
@@ -348,7 +403,7 @@ const spatial = (() => {
     if (stage === 'fan') floating.update(paper, span, t)
     if (!tree) return true
     return composite(
-      (gl, draw, dpr) => draw(tree, t, focal * dpr, ease(progress)),
+      (gl, draw, dpr) => draw(tree, t, focal * dpr, ease(progress), false, stage === 'show'),
       ease(progress * 4) * (1 - away * 0.3),
     )
   }
